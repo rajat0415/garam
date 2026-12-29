@@ -8,6 +8,8 @@ export interface GroupDoc {
   _id: string;
   name: string;
   area: string;
+  /** Normalized form of `area` (see rules/area.ts), for matching players into the same group. */
+  areaKey: string;
   inviteCode: string;
   createdAt: Date;
   streakDay: number;

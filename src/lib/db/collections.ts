@@ -9,6 +9,7 @@ async function ensureIndexes(): Promise<void> {
   const db = await getDb();
   await Promise.all([
     db.collection<GroupDoc>("groups").createIndex({ inviteCode: 1 }, { unique: true }),
+    db.collection<GroupDoc>("groups").createIndex({ areaKey: 1 }, { unique: true }),
     db.collection<PlayerDoc>("players").createIndex({ groupId: 1 }),
     db.collection<PlayerDoc>("players").createIndex({ recoverySecretHash: 1 }, { unique: true }),
     db.collection<HoldDoc>("holds").createIndex({ groupId: 1, playerId: 1, startedAt: -1 }),

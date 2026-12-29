@@ -36,23 +36,9 @@ export const areaSchema = z
   .max(40, "Area must be at most 40 characters")
   .refine((v) => !containsBlockedWord(v), "Area not allowed");
 
-export const groupNameSchema = z
-  .string()
-  .trim()
-  .min(2)
-  .max(40)
-  .refine((v) => !containsBlockedWord(v), "Group name not allowed");
-
-export const createGroupSchema = z.object({
-  name: groupNameSchema,
+export const joinByAreaSchema = z.object({
   area: areaSchema,
   nickname: nicknameSchema,
-});
-
-export const joinGroupSchema = z.object({
-  inviteCode: z.string().trim().min(4).max(64),
-  nickname: nicknameSchema,
-  area: areaSchema,
 });
 
 export const takeCoreSchema = z.object({

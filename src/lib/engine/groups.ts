@@ -1,92 +1,94 @@
 import { coresCol, groupsCol, playersCol, streakDaysCol } from "@/lib/db/collections";
 import { newId, shortCode, sha256Hex } from "@/lib/auth/ids";
 import { currentWeekStart } from "@/lib/rules/leaderboard";
+import { normalizeAreaKey } from "@/lib/rules/area";
 import type { PlayerDoc } from "@/types/domain";
 
-export type CreateGroupResult = { groupId: string; inviteCode: string; playerId: string; recoverySecret: string };
+export type JoinByAreaResult = { groupId: string; playerId: string; recoverySecret: string };
 
-export async function createGroup(opts: { name: string; area: string; nickname: string; playerArea: string }): Promise<CreateGroupResult> {
+/**
+ * The only way groups are formed now: players are matched into one shared
+ * group per area automatically, no manual group name/invite code entry.
+ * The group row is get-or-created atomically on `areaKey` (a unique index),
+ * so two players discovering the same area at once can't create duplicates.
+ * The core/streak-day rows are upserted the same way, keyed off the
+ * resulting group id, which makes them safe to run every time regardless of
+ * whether the group was just created or already existed.
+ */
+export async function findOrJoinGroupByArea(opts: { area: string; nickname: string }): Promise<JoinByAreaResult> {
   const now = new Date();
-  const groupId = newId();
-  const inviteCode = shortCode(10);
-  const playerId = newId();
-  const recoverySecret = shortCode(24);
+  const areaKey = normalizeAreaKey(opts.area);
+  const candidateGroupId = newId();
 
   const groups = await groupsCol();
-  await groups.insertOne({
-    _id: groupId,
-    name: opts.name,
-    area: opts.area,
-    inviteCode,
-    createdAt: now,
-    streakDay: 1,
-    streakDayStartedAt: now,
-    shieldAvailable: false,
-    shieldEarnedAt: null,
-    weekStartedAt: currentWeekStart(now),
-  });
+  const group = await groups.findOneAndUpdate(
+    { areaKey },
+    {
+      $setOnInsert: {
+        _id: candidateGroupId,
+        name: opts.area,
+        area: opts.area,
+        areaKey,
+        inviteCode: shortCode(10),
+        createdAt: now,
+        streakDay: 1,
+        streakDayStartedAt: now,
+        shieldAvailable: false,
+        shieldEarnedAt: null,
+        weekStartedAt: currentWeekStart(now),
+      },
+    },
+    { upsert: true, returnDocument: "after" },
+  );
+  const groupId = group!._id;
 
   const cores = await coresCol();
-  await cores.insertOne({
-    _id: groupId,
-    groupId,
-    state: "free",
-    holderId: null,
-    heldAt: null,
-    meltAt: null,
-    isPracticeHold: false,
-    pointsPendingSave: null,
-    lastMeltedAt: null,
-    activePassLinkId: null,
-    returnedAwaitingResend: false,
-    returnedAt: null,
-    waitingToPassSince: null,
-    updatedAt: now,
-  });
-
-  const players = await playersCol();
-  await players.insertOne({
-    _id: playerId,
-    groupId,
-    nickname: opts.nickname,
-    area: opts.playerArea,
-    recoverySecretHash: sha256Hex(recoverySecret),
-    firstHoldDone: false,
-    cooldownUntil: null,
-    joinedAt: now,
-    leftAt: null,
-  });
+  await cores.findOneAndUpdate(
+    { _id: groupId },
+    {
+      $setOnInsert: {
+        _id: groupId,
+        groupId,
+        state: "free",
+        holderId: null,
+        heldAt: null,
+        meltAt: null,
+        isPracticeHold: false,
+        pointsPendingSave: null,
+        lastMeltedAt: null,
+        activePassLinkId: null,
+        returnedAwaitingResend: false,
+        returnedAt: null,
+        waitingToPassSince: null,
+        updatedAt: now,
+      },
+    },
+    { upsert: true, returnDocument: "after" },
+  );
 
   const streakDays = await streakDaysCol();
-  await streakDays.insertOne({
-    _id: newId(),
-    groupId,
-    dayNumber: 1,
-    startedAt: now,
-    endedAt: null,
-    result: null,
-    distinctHolders: [],
-  });
+  await streakDays.findOneAndUpdate(
+    { groupId, dayNumber: 1 },
+    {
+      $setOnInsert: {
+        _id: newId(),
+        groupId,
+        dayNumber: 1,
+        startedAt: now,
+        endedAt: null,
+        result: null,
+        distinctHolders: [],
+      },
+    },
+    { upsert: true, returnDocument: "after" },
+  );
 
-  return { groupId, inviteCode, playerId, recoverySecret };
-}
-
-export type JoinGroupResult =
-  | { ok: true; groupId: string; playerId: string; recoverySecret: string }
-  | { ok: false; reason: "not_found" };
-
-export async function joinGroup(opts: { inviteCode: string; nickname: string; area: string }): Promise<JoinGroupResult> {
-  const groups = await groupsCol();
-  const group = await groups.findOne({ inviteCode: opts.inviteCode });
-  if (!group) return { ok: false, reason: "not_found" };
-
-  const now = new Date();
   const playerId = newId();
   const recoverySecret = shortCode(24);
   const players = await playersCol();
   await players.insertOne({
     _id: playerId,
-    groupId: group._id,
+    groupId,
     nickname: opts.nickname,
     area: opts.area,
     recoverySecretHash: sha256Hex(recoverySecret),
@@ -96,7 +98,7 @@ export async function joinGroup(opts: { inviteCode: string; nickname: string; ar
     leftAt: null,
   });
 
-  return { ok: true, groupId: group._id, playerId, recoverySecret };
+  return { groupId, playerId, recoverySecret };
 }
 
 /** Joining directly off a pass link (screen 2): the group is already known. */

@@ -11,7 +11,12 @@ export default function PrivacyPage() {
 
       <h2 className="mb-2 mt-6 font-bold text-white">What we collect</h2>
       <ul className="mb-4 list-disc space-y-1 pl-5">
-        <li>A nickname and a rough area you type in yourself (e.g. a city or neighborhood — never GPS).</li>
+        <li>A nickname you type in yourself.</li>
+        <li>
+          Your area name (e.g. &quot;Bandra West, Mumbai&quot;), resolved from your GPS position in your own browser —
+          your exact coordinates never leave your device. We only ever receive and store the resulting place name,
+          which is also how we match you with the right group of nearby players.
+        </li>
         <li>Which group you joined, when, and your hold/pass history within it (for the trail and leaderboard).</li>
         <li>A signed, random identifier in a browser cookie, so the game knows which player you are between visits.</li>
       </ul>
@@ -19,7 +24,7 @@ export default function PrivacyPage() {
       <h2 className="mb-2 mt-6 font-bold text-white">What we never collect</h2>
       <ul className="mb-4 list-disc space-y-1 pl-5">
         <li>No real names, no login, no phone numbers or contacts.</li>
-        <li>No GPS or precise location.</li>
+        <li>No raw GPS coordinates — reverse-geocoding to an area name happens entirely in your browser.</li>
         <li>No outside analytics or tracking scripts — the only metrics are in our own private admin page.</li>
       </ul>
 

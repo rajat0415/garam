@@ -11,7 +11,7 @@ keeps a shared streak alive. First goal: a 7-day test with ~15 friends.
 
 ## Rules (source of truth — do not drift from these without asking)
 
-1. A group has a name, an area, an invite link and exactly one core.
+1. A group has a name (= its area), an area, an invite link and exactly one core. Players don't create or name groups: joining the home page asks only for a nickname, resolves the player's area from GPS client-side (reverse-geocoded via OpenStreetMap, see `src/lib/client/geolocation.ts`), and matches them into the one shared group for that area, creating it on first use (`findOrJoinGroupByArea`, atomic get-or-create on a normalized `areaKey`). Changed by explicit user decision from the original manual-name/invite-code onboarding.
 2. Core states: `free`, `held`, `waiting_to_pass`, `sent`, `melted`.
 3. TAKE: tapping "Take it" starts a hold. The server secretly picks a melt time between 8–60s, shorter times more likely when the core is hot. That time is never sent or logged to the browser.
 4. HOLD: points = `floor(seconds^2 / 2)`. Shown live.
@@ -30,7 +30,7 @@ keeps a shared streak alive. First goal: a 7-day test with ~15 friends.
 - Every state transition is one atomic, single-document `findOneAndUpdate` with a filter on the expected current state (`src/lib/db/atomicActions.ts`) — this is the race-safety guarantee (MongoDB's per-document atomicity), replacing the originally-specified Postgres row-locked function.
 - No cron. All expiry (link timeouts, holder timeouts, melt detection, day rollover, weekly leaderboard reset) is computed lazily from stored timestamps whenever anyone loads a page or takes an action.
 - Heat shown to clients is a hint with small false alarms (`src/lib/rules/heat.ts`), never the exact melt deadline.
-- No GPS, contacts, phone numbers, or real names. Nicknames are filtered (`src/lib/validation.ts`).
+- No contacts, phone numbers, or real names. Nicknames are filtered (`src/lib/validation.ts`). GPS is used (changed by explicit user decision — originally "no GPS"), but only to resolve an area name client-side; raw coordinates never reach the server, only the resulting place name does.
 
 ## Working agreement
 - Build in the phases below; stop and wait for explicit OK after each.
