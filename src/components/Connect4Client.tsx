@@ -1,19 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getJson, postJson } from "@/lib/client/api";
 import { loadArea } from "@/lib/client/identity";
 import type { C4View } from "@/lib/engine/connect4";
 import type { C4Cell } from "@/types/domain";
 
-const POLL_MS = 1500;
+const POLL_MS = 1000;
 
 export default function Connect4Client({ gameId }: { gameId: string }) {
   const router = useRouter();
   const [view, setView] = useState<C4View | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
+  // Drawn locally the instant you click a column, before the server round-trip
+  // resolves, so the disc appears (and animates) without waiting on the network.
+  const [optimisticMove, setOptimisticMove] = useState<{ row: number; col: number } | null>(null);
 
   const poll = useCallback(async () => {
     try {
@@ -31,16 +34,36 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
     return () => clearInterval(id);
   }, [poll]);
 
+  const displayBoard = useMemo(() => {
+    if (!view) return null;
+    if (!optimisticMove) return view.board;
+    if (view.board[optimisticMove.row][optimisticMove.col] !== 0) return view.board; // server already caught up
+    const copy = view.board.map((r) => r.slice());
+    copy[optimisticMove.row][optimisticMove.col] = view.yourSlot ?? 0;
+    return copy;
+  }, [view, optimisticMove]);
+
   async function handleDrop(col: number) {
-    if (moving) return;
+    if (moving || !view || !view.yourSlot) return;
+    let dropRow = -1;
+    for (let row = view.board.length - 1; row >= 0; row--) {
+      if (view.board[row][col] === 0) {
+        dropRow = row;
+        break;
+      }
+    }
+    if (dropRow === -1) return; // column full, nothing to animate
+
     setMoving(true);
     setError(null);
+    setOptimisticMove({ row: dropRow, col });
     try {
       await postJson(`/api/connect4/${gameId}/move`, { col });
       await poll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't make that move");
     } finally {
+      setOptimisticMove(null);
       setMoving(false);
     }
   }
@@ -68,7 +91,7 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
     }
   }
 
-  if (!view) {
+  if (!view || !displayBoard) {
     return (
       <main className="c4-page c4-body flex-1 flex items-center justify-center text-[#9ca3b8]">Loading…</main>
     );
@@ -132,7 +155,13 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
 
       <StatusStrip view={view} yourTurn={yourTurn} youWon={youWon} youLost={youLost} />
 
-      <Board view={view} onDrop={handleDrop} disabled={moving || !yourTurn} />
+      <Board
+        board={displayBoard}
+        lastMove={optimisticMove ?? view.lastMove}
+        winningLine={view.status === "won" ? view.winningLine : null}
+        onDrop={handleDrop}
+        disabled={moving || !yourTurn}
+      />
 
       {error && <p className="text-[#fb7185] text-sm">{error}</p>}
 
@@ -317,28 +346,44 @@ function StatusStrip({
 
 const CELL_PX = 56; // 48px cell + the 8px gap between rows
 
-function Board({ view, onDrop, disabled }: { view: C4View; onDrop: (col: number) => void; disabled: boolean }) {
-  const cols = view.board[0]?.length ?? 7;
-  const rows = view.board.length;
+function Board({
+  board,
+  lastMove,
+  winningLine,
+  onDrop,
+  disabled,
+}: {
+  board: C4Cell[][];
+  lastMove: { row: number; col: number } | null;
+  winningLine: Array<{ row: number; col: number }> | null;
+  onDrop: (col: number) => void;
+  disabled: boolean;
+}) {
+  const cols = board[0]?.length ?? 7;
+  const rows = board.length;
 
   // Diff against the previous board to find the cell a move just landed in,
-  // so only that piece plays the drop animation (not the whole board).
+  // so only that piece plays the drop animation (not the whole board). Runs
+  // for both your own (optimistic) and the opponent's (polled) moves, since
+  // both flow through the same `board` prop.
   const prevBoardRef = useRef<C4Cell[][] | null>(null);
   const [dropCell, setDropCell] = useState<{ row: number; col: number } | null>(null);
 
   useEffect(() => {
     const prev = prevBoardRef.current;
-    prevBoardRef.current = view.board;
+    prevBoardRef.current = board;
     if (!prev) return;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        if (prev[r][c] === 0 && view.board[r][c] !== 0) {
+        if (prev[r][c] === 0 && board[r][c] !== 0) {
           setDropCell({ row: r, col: c });
           return;
         }
       }
     }
-  }, [view.board, rows, cols]);
+  }, [board, rows, cols]);
+
+  const winningSet = useMemo(() => new Set((winningLine ?? []).map((cell) => `${cell.row}-${cell.col}`)), [winningLine]);
 
   return (
     <div className="c4-board-shell rounded-[28px] p-4 flex gap-2">
@@ -354,16 +399,18 @@ function Board({ view, onDrop, disabled }: { view: C4View; onDrop: (col: number)
             <ChevronDownIcon />
           </span>
           {Array.from({ length: rows }, (_, row) => {
-            const cell = view.board[row][col];
+            const cell = board[row][col];
             const isDropping = dropCell?.row === row && dropCell?.col === col;
+            const isWinning = winningSet.has(`${row}-${col}`);
+            const isLastMove = !isWinning && lastMove?.row === row && lastMove?.col === col;
             return (
               <div
                 key={row}
                 onAnimationEnd={() => isDropping && setDropCell(null)}
                 style={isDropping ? ({ "--drop-distance": `${-(row + 1) * CELL_PX}px` } as React.CSSProperties) : undefined}
-                className={`w-12 h-12 rounded-full ${cell === 0 ? "c4-board-well" : cell === 1 ? "c4-disc c4-disc-p1" : "c4-disc c4-disc-p2"} ${
+                className={`relative w-12 h-12 rounded-full ${cell === 0 ? "c4-board-well" : cell === 1 ? "c4-disc c4-disc-p1" : "c4-disc c4-disc-p2"} ${
                   isDropping ? "animate-c4-drop" : ""
-                }`}
+                } ${isWinning ? "c4-cell-winning" : ""} ${isLastMove ? "c4-cell-last-move" : ""}`}
               />
             );
           })}

@@ -31,6 +31,33 @@
   animation: c4-drop 0.45s cubic-bezier(0.3, 0.6, 0.35, 1) both;
 }
 
+/* The single most-recently dropped piece gets a steady ring so both players
+   can see at a glance where the last move landed. */
+.c4-cell-last-move {
+  box-shadow:
+    0 0 0 3px rgba(243, 244, 248, 0.55),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.35),
+    inset 0 2px 4px rgba(255, 255, 255, 0.3);
+}
+
+/* The 4 (or more) connected winning discs pulse gently once the game ends. */
+@keyframes c4-win-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 3px rgba(52, 211, 153, 0.9),
+      0 0 16px 2px rgba(52, 211, 153, 0.5);
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px rgba(52, 211, 153, 0.6),
+      0 0 8px 1px rgba(52, 211, 153, 0.3);
+  }
+}
+.c4-cell-winning {
+  animation: c4-win-pulse 1.4s ease-in-out infinite;
+}
+
 /* Connect 4 visual reference (see connect_4_smooth_redesign.html): a smooth,
    satin-disc arcade look, kept scoped to c4- classes so it never leaks into
    GARAM's own styling. Fonts come from the CSS vars set in src/app/c4/layout.tsx. */

@@ -86,6 +86,17 @@ First goal: a 7-day test with ~15 friends.
   player immediately (no grace period -- unlike the presence timeout below,
   this is a deliberate choice), and a finished game is left untouched. There
   is no "Switch game" option inside a Connect 4 match -- only End game.
+- Connect 4 moves render optimistically: `Connect4Client.tsx` drops the piece
+  into the local board the instant a column is clicked (computed client-side
+  from the board already in view), instead of waiting on the move's network
+  round-trip -- removes the perceived lag of "click, then wait, then see it."
+  The server remains the source of truth; the optimistic piece is discarded
+  once the next poll confirms it (or on error). The most recently placed
+  piece (`C4GameDoc.lastMove`, set by `applyC4Move`) gets a steady ring
+  visible to both players; the 4 (or more) connected cells that won the game
+  (`C4GameDoc.winningLine`, from `findWinningLine` in `src/lib/rules/connect4.ts`)
+  pulse once the game ends -- both computed server-side so they're identical
+  for both players and survive a refresh, not just a one-off animation.
 - Connect 4 presence (`resolvePresence`/`touchPresence` in `src/lib/engine/connect4.ts`,
   `GARAM_CONFIG.c4Presence`): every view-poll or move from a player doubles as a
   heartbeat (`lastSeenAt`). No heartbeat for 10s marks them offline

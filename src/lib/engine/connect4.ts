@@ -1,7 +1,7 @@
 import { c4GamesCol, usersCol } from "@/lib/db/collections";
 import { newId } from "@/lib/auth/ids";
 import { normalizeAreaKey } from "@/lib/rules/area";
-import { checkWinner, dropPiece, emptyBoard, isBoardFull } from "@/lib/rules/connect4";
+import { dropPiece, emptyBoard, findWinningLine, isBoardFull } from "@/lib/rules/connect4";
 import { GARAM_CONFIG } from "@/lib/config";
 import type { C4Cell, C4GameDoc, C4Status } from "@/types/domain";
 
@@ -60,6 +60,8 @@ export async function findOrJoinC4Game(opts: { area: string; userId: string }): 
     players: [{ userId: opts.userId, nickname, nicknameKey, lastSeenAt: now, disconnectedSince: null }],
     turnSlot: 1,
     winnerSlot: null,
+    lastMove: null,
+    winningLine: null,
     version: 0,
     createdAt: now,
     updatedAt: now,
@@ -164,6 +166,10 @@ export interface C4View {
   winnerSlot: 1 | 2 | null;
   yourSlot: 1 | 2 | null;
   players: Array<{ slot: 1 | 2; nickname: string; online: boolean; disconnectedForMs: number | null }>;
+  /** The most recently dropped piece, highlighted client-side until the next move. Null before the first move. */
+  lastMove: { row: number; col: number } | null;
+  /** The 4+ connected cells that won the game, highlighted client-side. Null unless status is "won". */
+  winningLine: Array<{ row: number; col: number }> | null;
   /** How long an opponent's silence must persist before they forfeit (ms); lets the client render a countdown. */
   disconnectGraceMs: number;
 }
@@ -192,6 +198,8 @@ export async function getC4View(gameId: string, userId: string | null): Promise<
       const disconnectedForMs = p.disconnectedSince ? now.getTime() - p.disconnectedSince.getTime() : null;
       return { slot: (i + 1) as 1 | 2, nickname: p.nickname, online, disconnectedForMs };
     }),
+    lastMove: game.lastMove,
+    winningLine: game.winningLine,
     disconnectGraceMs: GARAM_CONFIG.c4Presence.disconnectGraceMs,
   };
 }
@@ -274,8 +282,8 @@ export async function applyC4Move(opts: { gameId: string; userId: string; col: n
   const dropped = dropPiece(game.board, opts.col, mySlot);
   if (!dropped) return { ok: false, reason: "column_full" };
 
-  const won = checkWinner(dropped.board, dropped.row, opts.col, mySlot);
-  const nextStatus = won ? "won" : isBoardFull(dropped.board) ? "draw" : "active";
+  const winningLine = findWinningLine(dropped.board, dropped.row, opts.col, mySlot);
+  const nextStatus = winningLine ? "won" : isBoardFull(dropped.board) ? "draw" : "active";
   const otherSlot: 1 | 2 = mySlot === 1 ? 2 : 1;
 
   const updated = await games.findOneAndUpdate(
@@ -285,7 +293,9 @@ export async function applyC4Move(opts: { gameId: string; userId: string; col: n
         board: dropped.board,
         turnSlot: otherSlot,
         status: nextStatus,
-        winnerSlot: won ? mySlot : null,
+        winnerSlot: winningLine ? mySlot : null,
+        lastMove: { row: dropped.row, col: opts.col },
+        winningLine,
         version: game.version + 1,
         updatedAt: new Date(),
       },

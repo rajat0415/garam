@@ -141,6 +141,10 @@ export interface C4GameDoc {
   players: C4PlayerSlot[];
   turnSlot: 1 | 2;
   winnerSlot: 1 | 2 | null;
+  /** The most recently dropped piece, so the client can keep it highlighted after the drop animation settles. Null until the first move. */
+  lastMove: { row: number; col: number } | null;
+  /** The 4 (or more) connected cells that won the game. Null until status is "won". */
+  winningLine: Array<{ row: number; col: number }> | null;
   /** Optimistic-concurrency guard: a move only applies if this matches, same spirit as every other atomic transition in this app. */
   version: number;
   createdAt: Date;

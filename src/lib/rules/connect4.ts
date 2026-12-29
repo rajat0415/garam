@@ -35,11 +35,28 @@ const DIRECTIONS: Array<[number, number]> = [
 
 /** Checks whether the piece just placed at (row, col) completes 4 in a row in any direction. */
 export function checkWinner(board: C4Cell[][], row: number, col: number, slot: C4Slot): boolean {
+  return findWinningLine(board, row, col, slot) !== null;
+}
+
+/** Same check as checkWinner, but also returns the 4 (or more) connected cells, for highlighting the win. */
+export function findWinningLine(
+  board: C4Cell[][],
+  row: number,
+  col: number,
+  slot: C4Slot,
+): Array<{ row: number; col: number }> | null {
   for (const [dr, dc] of DIRECTIONS) {
-    const count = 1 + countDirection(board, row, col, dr, dc, slot) + countDirection(board, row, col, -dr, -dc, slot);
-    if (count >= 4) return true;
+    const forward = countDirection(board, row, col, dr, dc, slot);
+    const backward = countDirection(board, row, col, -dr, -dc, slot);
+    if (1 + forward + backward >= 4) {
+      const line: Array<{ row: number; col: number }> = [];
+      for (let i = -backward; i <= forward; i++) {
+        line.push({ row: row + i * dr, col: col + i * dc });
+      }
+      return line;
+    }
   }
-  return false;
+  return null;
 }
 
 function countDirection(board: C4Cell[][], row: number, col: number, dr: number, dc: number, slot: C4Slot): number {
