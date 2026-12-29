@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { getJson, postJson } from "@/lib/client/api";
 import { loadIdentity } from "@/lib/client/identity";
 import type { C4View } from "@/lib/engine/connect4";
@@ -97,6 +98,10 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
           Play again
         </button>
       )}
+
+      <Link href="/games" className="bg-white/10 rounded-full px-4 py-2 text-sm text-white/60 mt-2">
+        Switch game
+      </Link>
     </main>
   );
 }

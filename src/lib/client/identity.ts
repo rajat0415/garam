@@ -7,13 +7,18 @@ export interface Identity {
   area: string;
 }
 
-/** Just enough to carry nickname+area from the entry screen to the game picker -- not a server identity. */
+/**
+ * Carries nickname+area from the entry screen to the game picker, and keeps
+ * it across refreshes and new visits -- localStorage (not sessionStorage),
+ * so closing the tab doesn't force the nickname/location step again. Only
+ * cleared by an explicit logout.
+ */
 export function saveIdentity(identity: Identity): void {
-  window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(identity));
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(identity));
 }
 
 export function loadIdentity(): Identity | null {
-  const raw = window.sessionStorage.getItem(STORAGE_KEY);
+  const raw = window.localStorage.getItem(STORAGE_KEY);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<Identity>;
@@ -24,4 +29,8 @@ export function loadIdentity(): Identity | null {
     // fall through
   }
   return null;
+}
+
+export function clearIdentity(): void {
+  window.localStorage.removeItem(STORAGE_KEY);
 }

@@ -1,19 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { resolveCurrentArea } from "@/lib/client/geolocation";
-import { saveIdentity } from "@/lib/client/identity";
+import { loadIdentity, saveIdentity } from "@/lib/client/identity";
 
 type Step = "idle" | "locating";
 
+function hasReturningIdentity(): boolean {
+  if (typeof window === "undefined") return false;
+  return loadIdentity() !== null;
+}
+
 export default function HomePage() {
   const router = useRouter();
+  const [returning] = useState(hasReturningIdentity);
   const [nickname, setNickname] = useState("");
   const [step, setStep] = useState<Step>("idle");
   const [area, setArea] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    // A saved nickname+area means we've seen this device before: skip
+    // straight to the game picker, no re-asking for nickname or location.
+    if (returning) router.replace("/games");
+  }, [returning, router]);
 
   async function handleContinue(e: React.FormEvent) {
     e.preventDefault();
@@ -31,6 +43,10 @@ export default function HomePage() {
   }
 
   const busy = step !== "idle";
+
+  if (returning) {
+    return <main className="flex-1 flex items-center justify-center text-white/60">Taking you back in…</main>;
+  }
 
   return (
     <main className="flex-1 flex flex-col items-center justify-center px-6 py-12 gap-8">

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { postJson } from "@/lib/client/api";
 import { loadIdentity, type Identity } from "@/lib/client/identity";
+import LogoutButton from "@/components/LogoutButton";
 
 type GameKey = "garam" | "connect4";
 
@@ -59,7 +60,9 @@ export default function GamesClient() {
   if (!identity) return null;
 
   return (
-    <main className="flex-1 flex flex-col items-center justify-center px-6 py-12 gap-8">
+    <main className="flex-1 flex flex-col items-center justify-center px-6 py-12 gap-8 relative">
+      <LogoutButton className="absolute top-4 right-4 bg-white/10 rounded-full px-3 py-1.5 text-xs text-white/60 disabled:opacity-50" />
+
       <div className="text-center">
         <h1 className="text-3xl font-bold">Pick a game</h1>
         <p className="text-white/50 mt-1 text-sm">

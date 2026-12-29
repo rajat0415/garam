@@ -32,3 +32,8 @@ export async function ensureC4UserId(): Promise<string> {
   });
   return userId;
 }
+
+export async function clearC4UserCookie(): Promise<void> {
+  const store = await cookies();
+  store.delete(COOKIE_NAME);
+}

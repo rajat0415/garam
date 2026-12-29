@@ -164,6 +164,9 @@ export default function GroupHomeClient({ groupId }: { groupId: string }) {
         <Link href="/privacy" className="bg-white/10 rounded-full px-4 py-2">
           Privacy
         </Link>
+        <Link href="/games" className="bg-white/10 rounded-full px-4 py-2">
+          Switch game
+        </Link>
       </div>
     </main>
   );
