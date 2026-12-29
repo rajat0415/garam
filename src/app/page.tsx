@@ -15,7 +15,13 @@ function hasReturningIdentity(): boolean {
 
 export default function HomePage() {
   const router = useRouter();
-  const [returning] = useState(hasReturningIdentity);
+  // Deliberately not useState: Next's client router can reuse this exact page
+  // instance (and its state) when the user hits Back into "/" after already
+  // getting an identity -- e.g. landing back on a stale mid-submit render
+  // ("Finding your area...") from before identity existed. A plain call here
+  // re-reads localStorage on every render, including that reused instance, so
+  // it can never go stale the way a frozen useState initializer would.
+  const returning = hasReturningIdentity();
   const [nickname, setNickname] = useState("");
   const [step, setStep] = useState<Step>("idle");
   const [area, setArea] = useState<string | null>(null);
@@ -24,8 +30,22 @@ export default function HomePage() {
   useEffect(() => {
     // A saved nickname+area means we've seen this device before: skip
     // straight to the game picker, no re-asking for nickname or location.
-    if (returning) router.replace("/games");
+    // Deliberately push, not replace: replacing the entry the browser's own
+    // in-flight Back navigation just landed on can race with it and leave
+    // history in a broken state (observed landing on about:blank).
+    if (returning) router.push("/games");
   }, [returning, router]);
+
+  useEffect(() => {
+    // Extra safety net for a genuine browser back/forward-cache restore
+    // (distinct from Next's own router cache above): some browsers resume
+    // the page without re-running mount effects at all, only firing pageshow.
+    function handlePageShow(e: PageTransitionEvent) {
+      if (e.persisted && hasReturningIdentity()) router.replace("/games");
+    }
+    window.addEventListener("pageshow", handlePageShow);
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, [router]);
 
   async function handleContinue(e: React.FormEvent) {
     e.preventDefault();
