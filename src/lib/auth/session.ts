@@ -1,14 +1,20 @@
 import { cookies } from "next/headers";
 import { verifySignedId, signId } from "./ids";
-import { playersCol } from "@/lib/db/collections";
-import type { PlayerDoc } from "@/types/domain";
+import { playersCol, usersCol } from "@/lib/db/collections";
+import type { PlayerDoc, UserDoc } from "@/types/domain";
 
-const COOKIE_NAME = "garam_player";
+const COOKIE_NAME = "garam_user";
 const ONE_YEAR_SECONDS = 365 * 24 * 60 * 60;
 
-export async function setPlayerCookie(playerId: string): Promise<void> {
+/**
+ * One cookie, one account, used everywhere -- GARAM, Connect 4, the profile
+ * popup. Replaces the old per-game anonymous cookies (garam_player,
+ * garam_c4_user) now that sign-in with Google gives every real person a
+ * single persistent identity.
+ */
+export async function setUserCookie(userId: string): Promise<void> {
   const store = await cookies();
-  store.set(COOKIE_NAME, signId(playerId), {
+  store.set(COOKIE_NAME, signId(userId), {
     httpOnly: true,
     secure: true,
     sameSite: "lax",
@@ -17,29 +23,28 @@ export async function setPlayerCookie(playerId: string): Promise<void> {
   });
 }
 
-export async function clearPlayerCookie(): Promise<void> {
+export async function clearUserCookie(): Promise<void> {
   const store = await cookies();
   store.delete(COOKIE_NAME);
 }
 
-export async function currentPlayerId(): Promise<string | null> {
+export async function currentUserId(): Promise<string | null> {
   const store = await cookies();
   const raw = store.get(COOKIE_NAME)?.value;
   return verifySignedId(raw);
 }
 
-/** Loads the current player doc, if the cookie is present, valid, and not left/deleted. */
-export async function currentPlayer(): Promise<PlayerDoc | null> {
-  const playerId = await currentPlayerId();
-  if (!playerId) return null;
-  const col = await playersCol();
-  const player = await col.findOne({ _id: playerId, leftAt: null });
-  return player ?? null;
+export async function currentUser(): Promise<UserDoc | null> {
+  const userId = await currentUserId();
+  if (!userId) return null;
+  const users = await usersCol();
+  return users.findOne({ _id: userId });
 }
 
-/** Same, scoped to one group -- the common case for every in-game action. */
+/** The caller's player row in one specific group, if they've joined it. */
 export async function currentPlayerInGroup(groupId: string): Promise<PlayerDoc | null> {
-  const player = await currentPlayer();
-  if (!player || player.groupId !== groupId) return null;
-  return player;
+  const userId = await currentUserId();
+  if (!userId) return null;
+  const players = await playersCol();
+  return players.findOne({ groupId, userId, leftAt: null });
 }

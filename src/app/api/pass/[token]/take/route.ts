@@ -1,14 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { passLinksCol, playersCol } from "@/lib/db/collections";
-import { nicknameSchema, areaSchema } from "@/lib/validation";
-import { currentPlayerInGroup, setPlayerCookie } from "@/lib/auth/session";
+import { areaSchema } from "@/lib/validation";
+import { currentPlayerInGroup, currentUserId } from "@/lib/auth/session";
 import { joinGroupById } from "@/lib/engine/groups";
 import { takeCore } from "@/lib/engine/takeCore";
 import { resolveLazyExpiry } from "@/lib/engine/expiry";
 
 const bodySchema = z.object({
-  nickname: nicknameSchema.optional(),
   area: areaSchema.optional(),
 });
 
@@ -29,20 +28,25 @@ export async function POST(request: Request, context: { params: Promise<{ token:
 
   await resolveLazyExpiry(link.groupId);
 
+  const userId = await currentUserId();
+  if (!userId) {
+    return NextResponse.json({ error: "not_signed_in" }, { status: 401 });
+  }
+
   let player = await currentPlayerInGroup(link.groupId);
   if (!player) {
-    if (!parsed.data.nickname || !parsed.data.area) {
-      return NextResponse.json({ error: "nickname_required" }, { status: 400 });
+    if (!parsed.data.area) {
+      return NextResponse.json({ error: "area_required" }, { status: 400 });
     }
-    const joined = await joinGroupById({ groupId: link.groupId, nickname: parsed.data.nickname, area: parsed.data.area });
-    if (!joined.ok) {
-      return NextResponse.json({ error: joined.reason }, { status: 409 });
-    }
-    await setPlayerCookie(joined.playerId);
-    const players = await playersCol();
-    player = await players.findOne({ _id: joined.playerId });
-    if (!player) {
-      return NextResponse.json({ error: "join_failed" }, { status: 500 });
+    try {
+      const joined = await joinGroupById({ groupId: link.groupId, userId, area: parsed.data.area });
+      const players = await playersCol();
+      player = await players.findOne({ _id: joined.playerId });
+      if (!player) {
+        return NextResponse.json({ error: "join_failed" }, { status: 500 });
+      }
+    } catch {
+      return NextResponse.json({ error: "nickname_required" }, { status: 409 });
     }
   }
 

@@ -1,36 +1,21 @@
 "use client";
 
-const STORAGE_KEY = "garam_identity";
-
-export interface Identity {
-  nickname: string;
-  area: string;
-}
+const STORAGE_KEY = "garam_area";
 
 /**
- * Carries nickname+area from the entry screen to the game picker, and keeps
- * it across refreshes and new visits -- localStorage (not sessionStorage),
- * so closing the tab doesn't force the nickname/location step again. Only
- * cleared by an explicit logout.
+ * Caches the GPS-resolved area name across visits -- localStorage (not
+ * sessionStorage), so closing the tab doesn't force a fresh location lookup.
+ * Nickname is no longer cached client-side: it lives on the signed-in
+ * Google account (see /api/me), which is the actual source of identity now.
  */
-export function saveIdentity(identity: Identity): void {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(identity));
+export function saveArea(area: string): void {
+  window.localStorage.setItem(STORAGE_KEY, area);
 }
 
-export function loadIdentity(): Identity | null {
-  const raw = window.localStorage.getItem(STORAGE_KEY);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<Identity>;
-    if (typeof parsed.nickname === "string" && typeof parsed.area === "string") {
-      return { nickname: parsed.nickname, area: parsed.area };
-    }
-  } catch {
-    // fall through
-  }
-  return null;
+export function loadArea(): string | null {
+  return window.localStorage.getItem(STORAGE_KEY);
 }
 
-export function clearIdentity(): void {
+export function clearArea(): void {
   window.localStorage.removeItem(STORAGE_KEY);
 }

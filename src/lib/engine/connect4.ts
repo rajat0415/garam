@@ -1,7 +1,6 @@
-import { c4GamesCol } from "@/lib/db/collections";
+import { c4GamesCol, usersCol } from "@/lib/db/collections";
 import { newId } from "@/lib/auth/ids";
 import { normalizeAreaKey } from "@/lib/rules/area";
-import { normalizeNicknameKey } from "@/lib/rules/nickname";
 import { checkWinner, dropPiece, emptyBoard, isBoardFull } from "@/lib/rules/connect4";
 import { GARAM_CONFIG } from "@/lib/config";
 import type { C4Cell, C4GameDoc, C4Status } from "@/types/domain";
@@ -12,17 +11,23 @@ const ACTIVE_STATUSES: C4Status[] = ["waiting", "active"];
  * Matches a player into a Connect 4 game for their area: resumes a game
  * they're already in, joins someone else's single-player waiting game, or
  * starts a new waiting one. The join step is one atomic findOneAndUpdate
- * filtered on `status: "waiting"`, "not already a player here", and "no
- * nickname clash with the existing player" (case-insensitive) -- the same
- * race-safety pattern as every other shared-state transition in this app --
- * so two people can't both become "player 2" of the same game, and a name
- * clash just falls through to starting a fresh waiting game instead.
+ * filtered on `status: "waiting"` and "not already a player here" -- the
+ * same race-safety pattern as every other shared-state transition in this
+ * app -- so two people can't both become "player 2" of the same game.
+ * Nickname comes from the signed-in account, which is globally unique, so
+ * the old per-game nickname-clash check is no longer needed.
  */
-export async function findOrJoinC4Game(opts: { area: string; nickname: string; userId: string }): Promise<{ gameId: string }> {
+export async function findOrJoinC4Game(opts: { area: string; userId: string }): Promise<{ gameId: string }> {
   const games = await c4GamesCol();
   const areaKey = normalizeAreaKey(opts.area);
-  const nicknameKey = normalizeNicknameKey(opts.nickname);
   const now = new Date();
+
+  const user = await (await usersCol()).findOne({ _id: opts.userId });
+  if (!user?.nickname || !user.nicknameKey) {
+    throw new Error("Account has no nickname yet");
+  }
+  const nickname = user.nickname;
+  const nicknameKey = user.nicknameKey;
 
   const existing = await games.findOne(
     { areaKey, status: { $in: ACTIVE_STATUSES }, "players.userId": opts.userId },
@@ -36,10 +41,9 @@ export async function findOrJoinC4Game(opts: { area: string; nickname: string; u
       status: "waiting",
       players: { $size: 1 },
       "players.userId": { $ne: opts.userId },
-      "players.nicknameKey": { $ne: nicknameKey },
     },
     {
-      $push: { players: { userId: opts.userId, nickname: opts.nickname, nicknameKey, lastSeenAt: now, disconnectedSince: null } },
+      $push: { players: { userId: opts.userId, nickname, nicknameKey, lastSeenAt: now, disconnectedSince: null } },
       $set: { status: "active", turnSlot: 1, updatedAt: now },
     },
     { returnDocument: "after" },
@@ -53,7 +57,7 @@ export async function findOrJoinC4Game(opts: { area: string; nickname: string; u
     area: opts.area,
     status: "waiting",
     board: emptyBoard(),
-    players: [{ userId: opts.userId, nickname: opts.nickname, nicknameKey, lastSeenAt: now, disconnectedSince: null }],
+    players: [{ userId: opts.userId, nickname, nicknameKey, lastSeenAt: now, disconnectedSince: null }],
     turnSlot: 1,
     winnerSlot: null,
     version: 0,
@@ -71,6 +75,40 @@ async function touchPresence(gameId: string, userId: string, now: Date): Promise
     { $set: { "players.$[elem].lastSeenAt": now, "players.$[elem].disconnectedSince": null } },
     { arrayFilters: [{ "elem.userId": userId }] },
   );
+}
+
+/**
+ * Credits the Connect4 result (win/loss/draw + points) to both accounts.
+ * Called exactly once per game, right after the atomic update that moves a
+ * game into a terminal status ("won"/"draw"/"abandoned") succeeds -- so it
+ * never double-credits even if resolvePresence runs again on a later read.
+ */
+async function creditC4Result(game: C4GameDoc): Promise<void> {
+  const { win, draw, loss } = GARAM_CONFIG.c4Points;
+  const users = await usersCol();
+
+  if (game.status === "draw") {
+    await Promise.all(
+      game.players.map((p) =>
+        users.updateOne({ _id: p.userId }, { $inc: { c4Draws: 1, c4Points: draw } }),
+      ),
+    );
+    return;
+  }
+
+  if ((game.status === "won" || game.status === "abandoned") && game.winnerSlot) {
+    const winnerIndex = game.winnerSlot - 1;
+    await Promise.all(
+      game.players.map((p, i) =>
+        users.updateOne(
+          { _id: p.userId },
+          i === winnerIndex
+            ? { $inc: { c4Wins: 1, c4Points: win } }
+            : { $inc: { c4Losses: 1, c4Points: loss } },
+        ),
+      ),
+    );
+  }
 }
 
 /**
@@ -107,7 +145,10 @@ async function resolvePresence(gameId: string, now: Date): Promise<C4GameDoc | n
         { $set: { status: "abandoned", winnerSlot: winnerIndex === -1 ? null : ((winnerIndex + 1) as 1 | 2), updatedAt: now } },
         { returnDocument: "after" },
       );
-      if (ended) return ended;
+      if (ended) {
+        await creditC4Result(ended);
+        return ended;
+      }
     }
   }
 
@@ -180,10 +221,12 @@ export async function endC4Game(opts: { gameId: string; userId: string }): Promi
   if (game.status === "active") {
     const mySlot = (slotIndex + 1) as 1 | 2;
     const otherSlot: 1 | 2 = mySlot === 1 ? 2 : 1;
-    await games.updateOne(
+    const ended = await games.findOneAndUpdate(
       { _id: opts.gameId, status: "active" },
       { $set: { status: "abandoned", winnerSlot: otherSlot, updatedAt: new Date() } },
+      { returnDocument: "after" },
     );
+    if (ended) await creditC4Result(ended);
   }
 
   return { ok: true };
@@ -230,6 +273,10 @@ export async function applyC4Move(opts: { gameId: string; userId: string; col: n
     { returnDocument: "after" },
   );
   if (!updated) return { ok: false, reason: "conflict" };
+
+  if (nextStatus === "won" || nextStatus === "draw") {
+    await creditC4Result(updated);
+  }
 
   return { ok: true };
 }

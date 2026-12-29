@@ -88,6 +88,14 @@ export const GARAM_CONFIG = {
     onlineTimeoutMs: 10 * 1000,
     disconnectGraceMs: 30 * 1000,
   },
+
+  // Connect 4 lifetime scoring, credited to each account on every finished
+  // match (win/draw/loss, including a forfeit) -- feeds the leaderboards.
+  c4Points: {
+    win: 3,
+    draw: 1,
+    loss: 0,
+  },
 } as const;
 
 export type GaramConfig = typeof GARAM_CONFIG;

@@ -4,68 +4,105 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { resolveCurrentArea } from "@/lib/client/geolocation";
-import { loadIdentity, saveIdentity } from "@/lib/client/identity";
+import { loadArea, saveArea } from "@/lib/client/identity";
+import { getJson, postJson } from "@/lib/client/api";
 
-type Step = "idle" | "locating";
+type Stage = "loading" | "needs_sign_in" | "needs_nickname" | "resolving_area" | "redirecting";
 
-function hasReturningIdentity(): boolean {
-  if (typeof window === "undefined") return false;
-  return loadIdentity() !== null;
+interface MeResponse {
+  signedIn: boolean;
+  needsNickname?: boolean;
 }
 
 export default function HomePage() {
   const router = useRouter();
-  // Deliberately not useState: Next's client router can reuse this exact page
-  // instance (and its state) when the user hits Back into "/" after already
-  // getting an identity -- e.g. landing back on a stale mid-submit render
-  // ("Finding your area...") from before identity existed. A plain call here
-  // re-reads localStorage on every render, including that reused instance, so
-  // it can never go stale the way a frozen useState initializer would.
-  const returning = hasReturningIdentity();
+  const [stage, setStage] = useState<Stage>("loading");
   const [nickname, setNickname] = useState("");
-  const [step, setStep] = useState<Step>("idle");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("error") === "auth_failed"
+      ? "Google sign-in didn't go through. Please try again."
+      : null,
+  );
   const [area, setArea] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    // A saved nickname+area means we've seen this device before: skip
-    // straight to the game picker, no re-asking for nickname or location.
-    // Deliberately push, not replace: replacing the entry the browser's own
-    // in-flight Back navigation just landed on can race with it and leave
-    // history in a broken state (observed landing on about:blank).
-    if (returning) router.push("/games");
-  }, [returning, router]);
+    let cancelled = false;
 
-  useEffect(() => {
-    // Extra safety net for a genuine browser back/forward-cache restore
-    // (distinct from Next's own router cache above): some browsers resume
-    // the page without re-running mount effects at all, only firing pageshow.
-    function handlePageShow(e: PageTransitionEvent) {
-      if (e.persisted && hasReturningIdentity()) router.replace("/games");
+    async function run() {
+      const me = await getJson<MeResponse>("/api/me").catch(() => null);
+      if (cancelled) return;
+
+      if (!me || !me.signedIn) {
+        setStage("needs_sign_in");
+        return;
+      }
+      if (me.needsNickname) {
+        setStage("needs_nickname");
+        return;
+      }
+
+      const cachedArea = loadArea();
+      if (cachedArea) {
+        setStage("redirecting");
+        router.push("/games");
+        return;
+      }
+
+      setStage("resolving_area");
+      try {
+        const resolvedArea = await resolveCurrentArea();
+        if (cancelled) return;
+        saveArea(resolvedArea);
+        setArea(resolvedArea);
+        setStage("redirecting");
+        router.push("/games");
+      } catch (err) {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : "Something went wrong");
+        setStage("needs_nickname"); // fall back to a visible screen with a retry button
+      }
     }
-    window.addEventListener("pageshow", handlePageShow);
-    return () => window.removeEventListener("pageshow", handlePageShow);
+
+    run();
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
-  async function handleContinue(e: React.FormEvent) {
+  async function handleSetNickname(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    setStep("locating");
+    setSubmitting(true);
     try {
+      await postJson<{ ok: true }>("/api/me/nickname", { nickname });
+
+      setStage("resolving_area");
       const resolvedArea = await resolveCurrentArea();
+      saveArea(resolvedArea);
       setArea(resolvedArea);
-      saveIdentity({ nickname, area: resolvedArea });
+      setStage("redirecting");
       router.push("/games");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
-      setStep("idle");
+      const message = err instanceof Error ? err.message : "Something went wrong";
+      setError(message === "nickname_taken" ? "That nickname is already taken. Try another." : message);
+      setSubmitting(false);
+      setStage("needs_nickname");
     }
   }
 
-  const busy = step !== "idle";
+  function handleSignIn() {
+    // Not an internal Next.js page -- an API route that redirects out to Google.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional external redirect
+    window.location.href = "/api/auth/google/start";
+  }
 
-  if (returning) {
-    return <main className="flex-1 flex items-center justify-center text-white/60">Taking you back in…</main>;
+  if (stage === "loading" || stage === "redirecting") {
+    return <main className="flex-1 flex items-center justify-center text-white/60">Taking you in…</main>;
+  }
+
+  if (stage === "resolving_area") {
+    return <main className="flex-1 flex items-center justify-center text-white/60">Finding your area…</main>;
   }
 
   return (
@@ -75,28 +112,42 @@ export default function HomePage() {
         <p className="text-white/60 mt-2">Games to play with the people around you.</p>
       </div>
 
-      <form onSubmit={handleContinue} className="w-full max-w-sm flex flex-col gap-3">
-        <input
-          className="bg-white/10 rounded-lg px-4 py-3"
-          placeholder="Your nickname"
-          value={nickname}
-          onChange={(e) => setNickname(e.target.value)}
-          required
-        />
-        <button disabled={busy} className="bg-orange-600 rounded-lg px-4 py-3 font-semibold disabled:opacity-50">
-          {step === "locating" ? "Finding your area…" : "Continue"}
-        </button>
-        <p className="text-white/40 text-xs text-center">
-          We&apos;ll ask for your location once, just to match you with players nearby -- we only keep the area name
-          (e.g. &quot;{area ?? "Bandra, Mumbai"}&quot;), never your exact position. See{" "}
-          <Link href="/privacy" className="underline">
-            privacy
-          </Link>
-          .
-        </p>
-      </form>
+      {stage === "needs_sign_in" && (
+        <div className="w-full max-w-sm flex flex-col gap-3">
+          <button onClick={handleSignIn} className="bg-white text-black rounded-lg px-4 py-3 font-semibold">
+            Continue with Google
+          </button>
+          <p className="text-white/40 text-xs text-center">
+            We only use your Google account to keep your profile and points. See{" "}
+            <Link href="/privacy" className="underline">
+              privacy
+            </Link>
+            .
+          </p>
+        </div>
+      )}
+
+      {stage === "needs_nickname" && (
+        <form onSubmit={handleSetNickname} className="w-full max-w-sm flex flex-col gap-3">
+          <input
+            className="bg-white/10 rounded-lg px-4 py-3"
+            placeholder="Pick a nickname"
+            value={nickname}
+            onChange={(e) => setNickname(e.target.value)}
+            required
+            autoFocus
+          />
+          <button disabled={submitting} className="bg-orange-600 rounded-lg px-4 py-3 font-semibold disabled:opacity-50">
+            {submitting ? "Saving…" : "Continue"}
+          </button>
+          <p className="text-white/40 text-xs text-center">
+            This is how other players will see you. It&apos;s yours alone -- no one else can take it.
+          </p>
+        </form>
+      )}
 
       {error && <p className="text-red-400 text-sm text-center max-w-sm">{error}</p>}
+      {area && <p className="text-white/30 text-xs text-center">{area}</p>}
     </main>
   );
 }

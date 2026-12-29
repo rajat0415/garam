@@ -1,13 +1,8 @@
-import { coresCol, groupsCol, playersCol, streakDaysCol } from "@/lib/db/collections";
-import { newId, shortCode, sha256Hex } from "@/lib/auth/ids";
+import { coresCol, groupsCol, playersCol, streakDaysCol, usersCol } from "@/lib/db/collections";
+import { newId, shortCode } from "@/lib/auth/ids";
 import { currentWeekStart } from "@/lib/rules/leaderboard";
 import { normalizeAreaKey } from "@/lib/rules/area";
-import { normalizeNicknameKey } from "@/lib/rules/nickname";
 import type { PlayerDoc } from "@/types/domain";
-
-export type JoinByAreaResult =
-  | { ok: true; groupId: string; playerId: string; recoverySecret: string }
-  | { ok: false; reason: "nickname_taken" };
 
 /**
  * The only way groups are formed now: players are matched into one shared
@@ -18,17 +13,12 @@ export type JoinByAreaResult =
  * resulting group id, which makes them safe to run every time regardless of
  * whether the group was just created or already existed.
  *
- * `existingPlayerId` (the caller's current `garam_player` cookie, if any) is
- * checked first so re-entering this same group -- e.g. picking GARAM again
- * from the game picker after trying Connect 4 -- reuses that player instead
- * of inserting a duplicate one. Nickname uniqueness (case-insensitive,
- * `src/lib/rules/nickname.ts`) is only enforced for a genuinely new player.
+ * Nicknames are globally unique per account now (enforced when the account
+ * sets its nickname, see engine/users.ts), so no per-group collision check
+ * is needed here -- re-entering this same group (e.g. picking GARAM again
+ * from the game picker) just reuses the existing player row for this userId.
  */
-export async function findOrJoinGroupByArea(opts: {
-  area: string;
-  nickname: string;
-  existingPlayerId?: string | null;
-}): Promise<JoinByAreaResult> {
+export async function findOrJoinGroupByArea(opts: { area: string; userId: string }): Promise<{ groupId: string; playerId: string }> {
   const now = new Date();
   const areaKey = normalizeAreaKey(opts.area);
   const candidateGroupId = newId();
@@ -97,66 +87,58 @@ export async function findOrJoinGroupByArea(opts: {
   );
 
   const players = await playersCol();
-
-  if (opts.existingPlayerId) {
-    const existing = await players.findOne({ _id: opts.existingPlayerId, groupId, leftAt: null });
-    if (existing) {
-      return { ok: true, groupId, playerId: existing._id, recoverySecret: "" };
-    }
+  const existing = await players.findOne({ groupId, userId: opts.userId, leftAt: null });
+  if (existing) {
+    return { groupId, playerId: existing._id };
   }
 
-  const nicknameKey = normalizeNicknameKey(opts.nickname);
-  const taken = await players.findOne({ groupId, nicknameKey, leftAt: null });
-  if (taken) {
-    return { ok: false, reason: "nickname_taken" };
+  const user = await (await usersCol()).findOne({ _id: opts.userId });
+  if (!user?.nickname || !user.nicknameKey) {
+    throw new Error("Account has no nickname yet");
   }
 
   const playerId = newId();
-  const recoverySecret = shortCode(24);
   await players.insertOne({
     _id: playerId,
     groupId,
-    nickname: opts.nickname,
-    nicknameKey,
+    userId: opts.userId,
+    nickname: user.nickname,
+    nicknameKey: user.nicknameKey,
     area: opts.area,
-    recoverySecretHash: sha256Hex(recoverySecret),
     firstHoldDone: false,
     joinedAt: now,
     leftAt: null,
   });
 
-  return { ok: true, groupId, playerId, recoverySecret };
+  return { groupId, playerId };
 }
 
-export type JoinGroupByIdResult =
-  | { ok: true; playerId: string; recoverySecret: string }
-  | { ok: false; reason: "nickname_taken" };
-
 /** Joining directly off a pass link (screen 2): the group is already known. */
-export async function joinGroupById(opts: { groupId: string; nickname: string; area: string }): Promise<JoinGroupByIdResult> {
+export async function joinGroupById(opts: { groupId: string; userId: string; area: string }): Promise<{ playerId: string }> {
   const now = new Date();
   const players = await playersCol();
 
-  const nicknameKey = normalizeNicknameKey(opts.nickname);
-  const taken = await players.findOne({ groupId: opts.groupId, nicknameKey, leftAt: null });
-  if (taken) {
-    return { ok: false, reason: "nickname_taken" };
+  const existing = await players.findOne({ groupId: opts.groupId, userId: opts.userId, leftAt: null });
+  if (existing) return { playerId: existing._id };
+
+  const user = await (await usersCol()).findOne({ _id: opts.userId });
+  if (!user?.nickname || !user.nicknameKey) {
+    throw new Error("Account has no nickname yet");
   }
 
   const playerId = newId();
-  const recoverySecret = shortCode(24);
   await players.insertOne({
     _id: playerId,
     groupId: opts.groupId,
-    nickname: opts.nickname,
-    nicknameKey,
+    userId: opts.userId,
+    nickname: user.nickname,
+    nicknameKey: user.nicknameKey,
     area: opts.area,
-    recoverySecretHash: sha256Hex(recoverySecret),
     firstHoldDone: false,
     joinedAt: now,
     leftAt: null,
   });
-  return { ok: true, playerId, recoverySecret };
+  return { playerId };
 }
 
 /** Rule: a player can leave the group and delete their data. */
@@ -172,7 +154,6 @@ export async function leaveGroupAndDeleteData(player: PlayerDoc): Promise<void> 
         nicknameKey: `(left)-${newId()}`,
         area: "(left)",
         leftAt: new Date(),
-        recoverySecretHash: sha256Hex(newId()),
       },
     },
   );

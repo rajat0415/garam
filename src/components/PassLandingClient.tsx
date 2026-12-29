@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getJson, postJson } from "@/lib/client/api";
+import { loadArea, saveArea } from "@/lib/client/identity";
 
 interface PreviewResponse {
   groupId: string;
@@ -15,8 +16,8 @@ interface PreviewResponse {
 export default function PassLandingClient({ token }: { token: string }) {
   const router = useRouter();
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
-  const [needsProfile, setNeedsProfile] = useState(false);
-  const [nickname, setNickname] = useState("");
+  const [needsArea, setNeedsArea] = useState(false);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const [area, setArea] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,21 +35,31 @@ export default function PassLandingClient({ token }: { token: string }) {
     setError(null);
     setFormError(null);
     try {
-      const result = await postJson<{ groupId: string; error?: string }>(`/api/pass/${token}/take`, needsProfile ? { nickname, area } : {});
+      const cachedArea = loadArea();
+      const body = needsArea ? { area } : cachedArea ? { area: cachedArea } : {};
+      const result = await postJson<{ groupId: string }>(`/api/pass/${token}/take`, body);
+      if (area) saveArea(area);
       router.push(`/group/${result.groupId}/hold`);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not take the core";
-      if (message === "nickname_required") {
-        setNeedsProfile(true);
-      } else if (message === "nickname_taken") {
-        setNeedsProfile(true);
-        setFormError("Someone in this group is already using that nickname -- try another.");
+      if (message === "not_signed_in") {
+        setNeedsSignIn(true);
+      } else if (message === "area_required") {
+        setNeedsArea(true);
+      } else if (message === "nickname_required") {
+        setFormError("Finish setting up your account first.");
       } else {
         setError(message);
       }
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleSignIn() {
+    // Not an internal Next.js page -- an API route that redirects out to Google.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional external redirect
+    window.location.href = `/api/auth/google/start?redirect=${encodeURIComponent(`/p/${token}`)}`;
   }
 
   if (error) {
@@ -79,15 +90,14 @@ export default function PassLandingClient({ token }: { token: string }) {
         {preview.fromNickname} sent you the core. Day {preview.streakDay}. Take it?
       </h1>
 
-      {needsProfile && (
+      {needsSignIn && (
+        <button onClick={handleSignIn} className="bg-white text-black rounded-lg px-6 py-3 font-semibold">
+          Continue with Google
+        </button>
+      )}
+
+      {!needsSignIn && needsArea && (
         <form onSubmit={handleTake} className="w-full max-w-sm flex flex-col gap-3">
-          <input
-            className="bg-white/10 rounded-lg px-4 py-3"
-            placeholder="Your nickname"
-            value={nickname}
-            onChange={(e) => setNickname(e.target.value)}
-            required
-          />
           <input
             className="bg-white/10 rounded-lg px-4 py-3"
             placeholder="Area (e.g. Bandra, Mumbai)"
@@ -102,7 +112,7 @@ export default function PassLandingClient({ token }: { token: string }) {
         </form>
       )}
 
-      {!needsProfile && (
+      {!needsSignIn && !needsArea && (
         <button
           onClick={() => handleTake()}
           disabled={busy}
@@ -111,6 +121,7 @@ export default function PassLandingClient({ token }: { token: string }) {
           {busy ? "Taking…" : "Take it"}
         </button>
       )}
+      {!needsSignIn && !needsArea && formError && <p className="text-red-400 text-sm">{formError}</p>}
     </main>
   );
 }

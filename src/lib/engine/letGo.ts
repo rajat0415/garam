@@ -1,4 +1,4 @@
-import { coresCol, holdsCol } from "@/lib/db/collections";
+import { coresCol, holdsCol, usersCol } from "@/lib/db/collections";
 import { atomicLetGo } from "@/lib/db/atomicActions";
 import { resolveLetGo } from "@/lib/rules/points";
 import { resolveLazyExpiry } from "./expiry";
@@ -50,6 +50,9 @@ export async function letGo(opts: { groupId: string; player: PlayerDoc }): Promi
     { groupId: opts.groupId, playerId: opts.player._id, endedAt: null },
     { $set: { endedAt: now, outcome: "safe", points: resolved.points } },
   );
+
+  const users = await usersCol();
+  await users.updateOne({ _id: opts.player.userId }, { $inc: { garamPoints: resolved.points } });
 
   return { ok: true, outcome: "safe", points: resolved.points, heldSeconds: resolved.heldSeconds, isPractice: core.isPracticeHold };
 }

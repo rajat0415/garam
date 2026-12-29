@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getJson, postJson } from "@/lib/client/api";
-import { loadIdentity } from "@/lib/client/identity";
+import { loadArea } from "@/lib/client/identity";
 import type { C4View } from "@/lib/engine/connect4";
 import type { C4Cell } from "@/types/domain";
 
@@ -55,13 +55,13 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
   }
 
   async function handlePlayAgain() {
-    const identity = loadIdentity();
-    if (!identity) {
+    const area = loadArea();
+    if (!area) {
       router.push("/");
       return;
     }
     try {
-      const result = await postJson<{ gameId: string }>("/api/connect4/enter", identity);
+      const result = await postJson<{ gameId: string }>("/api/connect4/enter", { area });
       router.push(`/c4/${result.gameId}`);
     } catch {
       router.push("/games");

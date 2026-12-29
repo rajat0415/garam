@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { c4MoveSchema } from "@/lib/validation";
 import { applyC4Move } from "@/lib/engine/connect4";
-import { currentC4UserId } from "@/lib/auth/c4session";
+import { currentUserId } from "@/lib/auth/session";
 
 export async function POST(request: Request, context: { params: Promise<{ gameId: string }> }) {
   const { gameId } = await context.params;
-  const userId = await currentC4UserId();
+  const userId = await currentUserId();
   if (!userId) {
     return NextResponse.json({ error: "Join a game first" }, { status: 401 });
   }

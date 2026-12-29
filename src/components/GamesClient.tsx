@@ -3,40 +3,59 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { postJson } from "@/lib/client/api";
-import { loadIdentity, type Identity } from "@/lib/client/identity";
+import { getJson, postJson } from "@/lib/client/api";
+import { loadArea } from "@/lib/client/identity";
 import LogoutButton from "@/components/LogoutButton";
+import ProfilePopup, { type PublicProfile } from "@/components/ProfilePopup";
 
 type GameKey = "garam" | "connect4";
 
-function readIdentity(): Identity | null {
-  if (typeof window === "undefined") return null;
-  return loadIdentity();
+interface MeResponse {
+  signedIn: boolean;
+  needsNickname?: boolean;
+  profile?: PublicProfile;
 }
 
 function friendlyError(message: string, fallback: string): string {
-  if (message === "nickname_taken") {
-    return "Someone in this area is already using that nickname -- go back and pick another.";
+  if (message === "nickname_required" || message === "not_signed_in") {
+    return "Please finish signing in first.";
   }
   return message || fallback;
 }
 
 export default function GamesClient() {
   const router = useRouter();
-  const [identity] = useState<Identity | null>(readIdentity);
+  const [area] = useState<string | null>(() => (typeof window !== "undefined" ? loadArea() : null));
+  const [profile, setProfile] = useState<PublicProfile | null>(null);
+  const [showProfile, setShowProfile] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [entering, setEntering] = useState<GameKey | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!identity) router.replace("/");
-  }, [identity, router]);
+    if (!area) {
+      router.replace("/");
+      return;
+    }
+
+    getJson<MeResponse>("/api/me")
+      .then((me) => {
+        if (!me.signedIn || me.needsNickname || !me.profile) {
+          router.replace("/");
+          return;
+        }
+        setProfile(me.profile);
+        setLoaded(true);
+      })
+      .catch(() => router.replace("/"));
+  }, [router, area]);
 
   async function enterGaram() {
-    if (!identity) return;
+    if (!area) return;
     setEntering("garam");
     setError(null);
     try {
-      const result = await postJson<{ groupId: string }>("/api/groups/join", identity);
+      const result = await postJson<{ groupId: string }>("/api/groups/join", { area });
       router.push(`/group/${result.groupId}`);
     } catch (err) {
       setError(friendlyError(err instanceof Error ? err.message : "", "Couldn't join GARAM"));
@@ -45,11 +64,11 @@ export default function GamesClient() {
   }
 
   async function enterConnect4() {
-    if (!identity) return;
+    if (!area) return;
     setEntering("connect4");
     setError(null);
     try {
-      const result = await postJson<{ gameId: string }>("/api/connect4/enter", identity);
+      const result = await postJson<{ gameId: string }>("/api/connect4/enter", { area });
       router.push(`/c4/${result.gameId}`);
     } catch (err) {
       setError(friendlyError(err instanceof Error ? err.message : "", "Couldn't join Connect 4"));
@@ -57,16 +76,25 @@ export default function GamesClient() {
     }
   }
 
-  if (!identity) return null;
+  if (!loaded || !area || !profile) return null;
 
   return (
     <main className="flex-1 flex flex-col items-center justify-center px-6 py-12 gap-8 relative">
-      <LogoutButton className="absolute top-4 right-4 bg-white/10 rounded-full px-3 py-1.5 text-xs text-white/60 disabled:opacity-50" />
+      <div className="absolute top-4 right-4 flex items-center gap-2">
+        <button
+          onClick={() => setShowProfile(true)}
+          className="bg-white/10 rounded-full w-8 h-8 flex items-center justify-center text-sm font-semibold"
+          aria-label="Profile"
+        >
+          {profile.nickname.slice(0, 1).toUpperCase()}
+        </button>
+        <LogoutButton className="bg-white/10 rounded-full px-3 py-1.5 text-xs text-white/60 disabled:opacity-50" />
+      </div>
 
       <div className="text-center">
         <h1 className="text-3xl font-bold">Pick a game</h1>
         <p className="text-white/50 mt-1 text-sm">
-          {identity.nickname} · {identity.area}
+          {profile.nickname} · {area}
         </p>
       </div>
 
@@ -94,13 +122,25 @@ export default function GamesClient() {
         </button>
       </div>
 
+      <Link href="/leaderboard" className="text-white/40 text-xs underline">
+        Leaderboard
+      </Link>
+
       {error && (
         <div className="text-center max-w-sm">
           <p className="text-red-400 text-sm">{error}</p>
           <Link href="/" className="text-white/40 text-xs underline mt-1 inline-block">
-            Change nickname
+            Back to start
           </Link>
         </div>
+      )}
+
+      {showProfile && (
+        <ProfilePopup
+          profile={profile}
+          onClose={() => setShowProfile(false)}
+          onRenamed={(nickname) => setProfile({ ...profile, nickname })}
+        />
       )}
     </main>
   );

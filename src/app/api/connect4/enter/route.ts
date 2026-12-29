@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { joinByAreaSchema } from "@/lib/validation";
 import { findOrJoinC4Game } from "@/lib/engine/connect4";
-import { ensureC4UserId } from "@/lib/auth/c4session";
+import { currentUserId } from "@/lib/auth/session";
 
 /** Matches the caller into a Connect 4 game for their area -- see findOrJoinC4Game. */
 export async function POST(request: Request) {
@@ -11,8 +11,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
   }
 
-  const userId = await ensureC4UserId();
-  const result = await findOrJoinC4Game({ area: parsed.data.area, nickname: parsed.data.nickname, userId });
+  const userId = await currentUserId();
+  if (!userId) {
+    return NextResponse.json({ error: "not_signed_in" }, { status: 401 });
+  }
 
-  return NextResponse.json({ gameId: result.gameId });
+  try {
+    const result = await findOrJoinC4Game({ area: parsed.data.area, userId });
+    return NextResponse.json({ gameId: result.gameId });
+  } catch {
+    return NextResponse.json({ error: "nickname_required" }, { status: 409 });
+  }
 }

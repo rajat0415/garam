@@ -4,6 +4,29 @@ export type PassLinkStatus = "pending" | "claimed" | "returned" | "expired";
 
 export type StreakResult = "met" | "missed";
 
+/**
+ * One account per real person, signed in with Google -- the single source
+ * of truth for nickname (globally unique) and lifetime points/stats across
+ * both games. Replaces the old anonymous per-device/per-group identity.
+ */
+export interface UserDoc {
+  _id: string;
+  googleSub: string;
+  email: string;
+  /** Null until the one-time nickname step after first sign-in. */
+  nickname: string | null;
+  /** Case-insensitive match key for `nickname` (see rules/nickname.ts); globally unique while set. */
+  nicknameKey: string | null;
+  /** Lifetime sum of safe GARAM hold points, across every group this account has ever joined. */
+  garamPoints: number;
+  c4Wins: number;
+  c4Losses: number;
+  c4Draws: number;
+  c4Points: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface GroupDoc {
   _id: string;
   name: string;
@@ -44,11 +67,13 @@ export interface CoreDoc {
 export interface PlayerDoc {
   _id: string;
   groupId: string;
+  /** The account (UserDoc) this player row belongs to. */
+  userId: string;
+  /** Snapshot of the account's nickname at join time (nickname changes afterward don't rewrite old rows). */
   nickname: string;
-  /** Case-insensitive match key for `nickname` (see rules/nickname.ts), for per-group uniqueness. */
+  /** Case-insensitive match key for `nickname` (see rules/nickname.ts). */
   nicknameKey: string;
   area: string;
-  recoverySecretHash: string;
   firstHoldDone: boolean;
   joinedAt: Date;
   leftAt: Date | null;

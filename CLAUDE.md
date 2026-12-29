@@ -7,21 +7,55 @@ to a game picker (`/games`), which currently lists two games:
 2. **Connect 4** — 1-on-1, matched with another player in the same area.
 First goal: a 7-day test with ~15 friends.
 
-## Multi-game architecture (changed by explicit user decision, was GARAM-only)
-- `/` collects nickname + GPS-resolved area once, holding them in `localStorage`
-  (`src/lib/client/identity.ts`) so a returning visitor skips straight to
-  `/games` instead of being asked again — no server call yet at this step.
-- `/games` (`GamesClient.tsx`) reads that and offers each game as a card; picking
-  one POSTs nickname+area to that game's own "enter" endpoint. A `LogoutButton`
-  (`src/components/LogoutButton.tsx`) clears both game cookies and the
-  localStorage identity, then does a hard `window.location.href` navigation (not
-  `router.push`) to dodge a Router Cache bug where a soft nav reactivates the
-  stale, already-mounted `/` page instead of remounting it fresh.
-- Each game owns its identity independently — there is no shared cross-game user
-  record. GARAM keeps its existing `garam_player` cookie/`PlayerDoc` untouched.
-  Connect 4 has its own minimal cookie/id (`src/lib/auth/c4session.ts`, `garam_c4_user`)
-  and stores nickname inline on its game doc — no separate player collection.
-  This keeps each game's blast radius small; adding a game never risks another.
+## Accounts (changed by explicit user decision, was anonymous nickname entry)
+- Sign-in is Google OAuth, hand-rolled against Google's endpoints (not
+  NextAuth/Auth.js) — `src/lib/auth/google.ts` (`googleAuthUrl`,
+  `exchangeCodeForIdentity`), `/api/auth/google/start` and `/api/auth/google/callback`.
+  The CSRF-safe `state` param is `"<nonce>:<redirect-path>"`: the nonce half is
+  checked against a short-lived `garam_oauth_state` cookie on return, the
+  redirect half is sanitized (must be a same-app path) before ever being
+  redirected to, to rule out an open redirect.
+- One account per Google sub (`UserDoc` in `users`, `src/lib/engine/users.ts`),
+  identified by a single signed `garam_user` cookie (`src/lib/auth/session.ts`)
+  shared across every game — not per-game cookies anymore. `currentUserId()`/
+  `currentUser()` read it; `currentPlayerInGroup(groupId)` additionally resolves
+  the GARAM `PlayerDoc` for that account in a given group.
+- A brand-new account has `nickname: null` until it sets one (`/api/me/nickname`,
+  `setNickname` in `users.ts`). Nicknames are globally unique across the whole
+  site now (a unique partial index on `nicknameKey`, allowing many `null`s
+  pre-onboarding) — not per-group/per-game anymore, since there is only one
+  identity per person now.
+- `/` (`page.tsx`): checks `/api/me` on load. Not signed in → "Continue with
+  Google" button. Signed in but no nickname → a one-time nickname entry screen
+  (not a separate page — shown right there). Signed in with a nickname →
+  resolves/caches the GPS area (`src/lib/client/identity.ts`, now area-only,
+  `localStorage` key `garam_area` — nickname is never cached client-side
+  anymore, it lives on the account) and redirects to `/games`.
+- `/games` (`GamesClient.tsx`) reads the cached area and `/api/me`'s profile,
+  offers each game as a card (POSTs just `{area}` to that game's "enter"
+  endpoint — nickname comes from the account server-side), and has a profile
+  icon next to `LogoutButton` that opens `ProfilePopup` (nickname + inline
+  rename + earned points/stats). `LogoutButton` clears the cached area and
+  calls `/api/logout` (`clearUserCookie`), then does a hard
+  `window.location.href` navigation (not `router.push`) to dodge a Router Cache
+  bug where a soft nav reactivates the stale, already-mounted `/` page instead
+  of remounting it fresh.
+- A global leaderboard (`src/lib/engine/globalLeaderboard.ts`, `/api/leaderboard`,
+  `/leaderboard` page, `GlobalLeaderboardClient.tsx`) ranks accounts by GARAM
+  points, Connect 4 points, and the two combined — read fresh from `users` every
+  call (not cached) so a rename shows up immediately. Separate from GARAM's own
+  existing per-group weekly leaderboard (`src/lib/engine/leaderboard.ts`,
+  `LeaderboardClient.tsx`), which is unchanged.
+- Connect 4 credits `c4Wins`/`c4Losses`/`c4Draws`/`c4Points` to both accounts
+  exactly once per game, right when it reaches a terminal status (a win/draw
+  from a move, a presence-timeout forfeit, or an explicit "End game" forfeit)
+  — see `creditC4Result` in `connect4.ts`. GARAM credits `garamPoints` to the
+  account the moment a hold resolves safely (`letGo.ts`).
+- Each game still owns its own gameplay state independently (GARAM's
+  `PlayerDoc`, Connect 4's `C4GameDoc`) — only identity/auth and points are
+  unified now. `PlayerDoc` carries a `userId` (denormalized `nickname`/
+  `nicknameKey` snapshot at join time, not a live join against `users`) so a
+  later rename doesn't retroactively relabel old GARAM history.
 - Connect 4 matchmaking (`src/lib/engine/connect4.ts`): resumes a game you're
   already in for that area, else atomically joins someone else's single-player
   `waiting` game (same get-or-create-by-area spirit as GARAM groups), else starts
@@ -56,7 +90,7 @@ First goal: a 7-day test with ~15 friends.
 
 ## Rules (source of truth — do not drift from these without asking)
 
-1. A group has a name (= its area), an area, an invite link and exactly one core. Players don't create or name groups: joining the home page asks only for a nickname, resolves the player's area from GPS client-side (reverse-geocoded via OpenStreetMap, see `src/lib/client/geolocation.ts`), and matches them into the one shared group for that area, creating it on first use (`findOrJoinGroupByArea`, atomic get-or-create on a normalized `areaKey`). Changed by explicit user decision from the original manual-name/invite-code onboarding.
+1. A group has a name (= its area), an area, an invite link and exactly one core. Players don't create or name groups: after Google sign-in and nickname setup, the home page resolves the player's area from GPS client-side (reverse-geocoded via OpenStreetMap, see `src/lib/client/geolocation.ts`), and matches them into the one shared group for that area, creating it on first use (`findOrJoinGroupByArea`, atomic get-or-create on a normalized `areaKey`). Changed by explicit user decision from the original manual-name/invite-code onboarding.
 2. Core states: `free`, `held`, `waiting_to_pass`, `sent`, `melted`.
 3. TAKE: tapping "Take it" starts a hold. The server secretly picks a melt time between 8–60s, shorter times more likely when the core is hot. That time is never sent or logged to the browser.
 4. HOLD: points = `floor(seconds^2 / 2)`. Shown live.
@@ -69,7 +103,7 @@ First goal: a 7-day test with ~15 friends.
 11. MELT: holder loses that hold's points, streak resets to Day 1 (unless absorbed by a shield), and the core is free again immediately — anyone, including the player it just melted on, can take it right away. No holder cooldown and no delay before a new core appears. Changed by explicit user decision from the original 24h cooldown / 10-min delay.
 12. SHIELD: one per 7 days, max stock 1, absorbs exactly one melt.
 13. A player's first-ever hold is practice: can't melt before 15s, ends safely at 15s, UI says so.
-14. Nicknames are unique per group, case-insensitively ("Rajat" and "rajat" collide) — `src/lib/rules/nickname.ts`. Re-entering a group you're already in (e.g. picking GARAM again from `/games`) reuses your existing player instead of erroring or duplicating. Connect 4 applies the same case-insensitive check per game: a colliding nickname just falls through to a fresh waiting game instead of an error, since two people can't be in the same 2-player game anyway.
+14. Nicknames are unique globally, case-insensitively ("Rajat" and "rajat" collide) — `src/lib/rules/nickname.ts`, enforced on the account (`users.nicknameKey`), not per-group anymore. Re-entering a group you're already in (e.g. picking GARAM again from `/games`) reuses your existing player instead of erroring or duplicating.
 
 ## Technical invariants
 - WhatsApp/any link-preview fetch is a GET. GET must NEVER mutate core state — only a POST from an explicit "Take it" tap can (`src/lib/rules/linkPreviewGuard.ts`).

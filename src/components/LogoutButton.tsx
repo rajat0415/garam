@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { clearIdentity } from "@/lib/client/identity";
+import { clearArea } from "@/lib/client/identity";
 
-/** Forgets this device's nickname/area and both game cookies -- only on an explicit tap, never automatically. */
+/** Signs out of the Google account and forgets this device's cached area -- only on an explicit tap, never automatically. */
 export default function LogoutButton({ className }: { className?: string }) {
   const [busy, setBusy] = useState(false);
 
@@ -14,7 +14,7 @@ export default function LogoutButton({ className }: { className?: string }) {
     } catch {
       // clear local state regardless -- the cookies are httpOnly and expire anyway
     }
-    clearIdentity();
+    clearArea();
     // A full navigation, not router.push: a soft navigation can reactivate an
     // already-mounted "/" from Next's router cache, whose returning-user state
     // was resolved before this logout -- stale, and it would bounce straight

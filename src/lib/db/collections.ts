@@ -1,17 +1,28 @@
 import type { Collection } from "mongodb";
 import { getDb } from "./client";
-import type { C4GameDoc, CoreDoc, GroupDoc, HoldDoc, PassLinkDoc, PlayerDoc, StreakDayDoc } from "@/types/domain";
+import type { C4GameDoc, CoreDoc, GroupDoc, HoldDoc, PassLinkDoc, PlayerDoc, StreakDayDoc, UserDoc } from "@/types/domain";
 
 let indexesEnsured = false;
 
 async function ensureIndexes(): Promise<void> {
   if (indexesEnsured) return;
   const db = await getDb();
+  // Leftover from the pre-Google-auth anonymous-recovery schema -- recoverySecretHash
+  // no longer exists on PlayerDoc, so this unique index rejects every second insert.
+  await db
+    .collection("players")
+    .dropIndex("recoverySecretHash_1")
+    .catch(() => {});
   await Promise.all([
+    db.collection<UserDoc>("users").createIndex({ googleSub: 1 }, { unique: true }),
+    db.collection<UserDoc>("users").createIndex(
+      { nicknameKey: 1 },
+      { unique: true, partialFilterExpression: { nicknameKey: { $type: "string" } } },
+    ),
     db.collection<GroupDoc>("groups").createIndex({ inviteCode: 1 }, { unique: true }),
     db.collection<GroupDoc>("groups").createIndex({ areaKey: 1 }, { unique: true }),
     db.collection<PlayerDoc>("players").createIndex({ groupId: 1 }),
-    db.collection<PlayerDoc>("players").createIndex({ recoverySecretHash: 1 }, { unique: true }),
+    db.collection<PlayerDoc>("players").createIndex({ groupId: 1, userId: 1 }),
     db.collection<HoldDoc>("holds").createIndex({ groupId: 1, playerId: 1, startedAt: -1 }),
     db.collection<HoldDoc>("holds").createIndex({ groupId: 1, startedAt: -1 }),
     db.collection<PassLinkDoc>("passLinks").createIndex({ token: 1 }, { unique: true }),
@@ -20,6 +31,12 @@ async function ensureIndexes(): Promise<void> {
     db.collection<C4GameDoc>("c4Games").createIndex({ areaKey: 1, "players.userId": 1, status: 1 }),
   ]);
   indexesEnsured = true;
+}
+
+export async function usersCol(): Promise<Collection<UserDoc>> {
+  await ensureIndexes();
+  const db = await getDb();
+  return db.collection<UserDoc>("users");
 }
 
 export async function groupsCol(): Promise<Collection<GroupDoc>> {

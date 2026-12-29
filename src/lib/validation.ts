@@ -38,6 +38,9 @@ export const areaSchema = z
 
 export const joinByAreaSchema = z.object({
   area: areaSchema,
+});
+
+export const nicknameBodySchema = z.object({
   nickname: nicknameSchema,
 });
 
