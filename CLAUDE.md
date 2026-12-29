@@ -63,11 +63,17 @@ First goal: a 7-day test with ~15 friends.
   guard — the same "filter on expected current state" atomicity pattern as every
   GARAM core transition, just via a version number since board state is complex
   to filter on directly.
-- Connect 4's look (scoreboard-style player cards, Exo 2 display font + Ubuntu
-  body font, red/blue discs, badge-style status pill) follows a reference
-  design the user supplied (`connect_4_match.html`). Scoped entirely to
-  `/c4` -- fonts in `src/app/c4/layout.tsx`, colors/typography in the `c4-*`
-  classes in `src/app/globals.css` -- so GARAM's own pages are untouched.
+- Connect 4's look (smooth satin-disc arcade style, Plus Jakarta Sans display
+  font + DM Sans body font + JetBrains Mono for the status-strip badge, coral/
+  sky-blue discs, color-coded "arcade strip" status banner) follows a
+  reference design the user supplied (`connect_4_smooth_redesign.html`, a
+  second-pass restyle over the original `connect_4_match.html`). Scoped
+  entirely to `/c4` -- fonts in `src/app/c4/layout.tsx`, colors/typography in
+  the `c4-*` classes in `src/app/globals.css` -- so GARAM's own pages are
+  untouched. The status strip's accent color (coral for P1's turn, sky for
+  P2's, mint for a win, rose for a loss) is computed inline in
+  `Connect4Client.tsx` (a small `ACCENT` hex lookup) rather than as fixed CSS
+  classes, since it's a dynamic multi-state badge.
 - Connect 4 has an explicit "End game" control (`endC4Game` in
   `src/lib/engine/connect4.ts`, `POST /api/connect4/[gameId]/end`): a solo
   waiting lobby is just cancelled, an active match is forfeited to the other

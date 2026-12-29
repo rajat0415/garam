@@ -70,7 +70,7 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
 
   if (!view) {
     return (
-      <main className="c4-page c4-body flex-1 flex items-center justify-center text-[#a9abb2]">Loading…</main>
+      <main className="c4-page c4-body flex-1 flex items-center justify-center text-[#9ca3b8]">Loading…</main>
     );
   }
 
@@ -86,20 +86,29 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
       : null;
 
   return (
-    <main className="c4-page c4-body flex-1 flex flex-col items-center justify-center px-4 py-8 gap-5 text-center">
-      <div className="w-full max-w-sm flex flex-col gap-3">
-        {you && <PlayerCard nickname={you.nickname} slot={you.slot} isYou online={you.online} subtitle={subtitleFor(view, true, youWon, youLost, yourTurn)} />}
-
-        <div>
-          <h1 className="c4-display">Connect 4</h1>
+    <main className="c4-page c4-body flex-1 flex flex-col items-center px-4 py-8 gap-5">
+      <header className="w-full max-w-sm flex items-center justify-center gap-3">
+        <div className="c4-logo-mark" aria-hidden="true">
+          <span className="c4-logo-dot-a" />
+          <span className="c4-logo-dot-b" />
+          <span className="c4-logo-dot-b" />
+          <span className="c4-logo-dot-a" />
         </div>
+        <h1 className="c4-display">Connect 4</h1>
+      </header>
+
+      <div className="w-full max-w-sm grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+        {you && <PlayerCapsule nickname={you.nickname} slot={you.slot} isYou online={you.online} align="left" subtitle={subtitleFor(view, true, youWon, youLost, yourTurn)} />}
+
+        <span className="c4-label-sm text-[#9ca3b8] px-1">vs</span>
 
         {opponent ? (
-          <PlayerCard
+          <PlayerCapsule
             nickname={opponent.nickname}
             slot={opponent.slot}
             isYou={false}
             online={opponent.online}
+            align="right"
             subtitle={subtitleFor(
               view,
               false,
@@ -109,8 +118,8 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
             )}
           />
         ) : (
-          <div className="c4-card-muted rounded-[14px] px-4 py-5">
-            <p className="c4-label-sm text-[#a9abb2]">Looking for an opponent nearby…</p>
+          <div className="c4-card-muted rounded-[20px] px-4 py-5 text-right">
+            <p className="c4-label-sm text-[#9ca3b8]">Looking for an opponent nearby…</p>
           </div>
         )}
       </div>
@@ -121,17 +130,17 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
         </span>
       )}
 
-      <StatusBadge view={view} yourTurn={yourTurn} youWon={youWon} youLost={youLost} />
+      <StatusStrip view={view} yourTurn={yourTurn} youWon={youWon} youLost={youLost} />
 
       <Board view={view} onDrop={handleDrop} disabled={moving || !yourTurn} />
 
-      {error && <p className="text-[#ffb4ab] text-sm">{error}</p>}
+      {error && <p className="text-[#fb7185] text-sm">{error}</p>}
 
-      <div className="c4-card rounded-[14px] p-2 flex flex-wrap items-center justify-center gap-2 mt-1">
+      <div className="flex flex-wrap items-center justify-center gap-3 mt-1">
         {(view.status === "won" || view.status === "draw" || view.status === "abandoned") && (
           <button
             onClick={handlePlayAgain}
-            className="c4-primary-btn inline-flex items-center justify-center gap-2 px-5 py-3 rounded-[12px] c4-label-lg transition-opacity"
+            className="c4-primary-btn inline-flex items-center justify-center gap-2 h-12 px-6 rounded-full c4-label-lg shadow-lg active:scale-95 transition-transform"
           >
             <ReplayIcon />
             Play again
@@ -140,7 +149,7 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
 
         <button
           onClick={handleEndGame}
-          className="c4-surface-high inline-flex items-center justify-center px-5 py-3 rounded-[12px] c4-label-lg text-[#e1e2e9] transition-colors"
+          className="c4-surface-high inline-flex items-center justify-center h-12 px-6 rounded-full c4-label-lg text-[#f3f4f8] active:scale-95 transition-transform"
         >
           End game
         </button>
@@ -161,38 +170,68 @@ function subtitleFor(view: C4View, isYou: boolean, won: boolean, lost: boolean, 
   return "Waiting";
 }
 
-function PlayerCard({
+function PlayerCapsule({
   nickname,
   slot,
   isYou,
   online,
+  align,
   subtitle,
 }: {
   nickname: string;
   slot: 1 | 2;
   isYou: boolean;
   online: boolean;
+  align: "left" | "right";
   subtitle: string;
 }) {
+  const avatar = (
+    <div className={`w-9 h-9 rounded-full c4-disc ${slot === 1 ? "c4-disc-p1" : "c4-disc-p2"} shrink-0`} aria-hidden="true" />
+  );
+  const text = (
+    <div className={`flex flex-col min-w-0 ${align === "right" ? "items-end" : ""}`}>
+      <div className="flex items-center gap-2">
+        {align === "right" && <span className={`w-2 h-2 rounded-full shrink-0 ${online ? "c4-dot-online" : "c4-dot-offline"}`} />}
+        <span className="c4-title text-[#f3f4f8] truncate">{isYou ? "You" : nickname}</span>
+        {align === "left" && <span className={`w-2 h-2 rounded-full shrink-0 ${online ? "c4-dot-online" : "c4-dot-offline"}`} />}
+      </div>
+      <span className="c4-label-sm text-[#9ca3b8]">{subtitle}</span>
+    </div>
+  );
+
   return (
-    <div className={`${isYou ? "c4-card" : "c4-card-muted"} rounded-[14px] px-4 py-3 flex items-center gap-3 text-left`}>
-      <div className={`w-10 h-10 rounded-full c4-disc ${slot === 1 ? "c4-disc-p1" : "c4-disc-p2"} shrink-0 flex items-center justify-center`}>
-        <span className="w-5 h-5 rounded-full border border-white/20" />
-      </div>
-      <div className="flex flex-col gap-0.5 min-w-0">
-        <div className="flex items-center gap-2">
-          <h2 className="c4-title truncate">{isYou ? "You" : nickname}</h2>
-          <span className={`inline-block w-2.5 h-2.5 rounded-full shrink-0 ${online ? "c4-dot-online" : "c4-dot-offline"}`} />
-        </div>
-        <p className="c4-label-sm text-[#a9abb2]">
-          {isYou ? "You" : "Opponent"} · {subtitle}
-        </p>
-      </div>
+    <div
+      className={`rounded-[20px] px-4 py-3 flex items-center gap-3 ${isYou ? "c4-card" : "c4-card-muted"} ${
+        align === "right" ? "justify-end" : ""
+      }`}
+    >
+      {align === "left" ? (
+        <>
+          {avatar}
+          {text}
+        </>
+      ) : (
+        <>
+          {text}
+          {avatar}
+        </>
+      )}
     </div>
   );
 }
 
-function StatusBadge({
+type StatusVariant = "p1" | "p2" | "win" | "loss" | "neutral" | "muted";
+
+const ACCENT: Record<StatusVariant, string> = {
+  p1: "#ff7a59",
+  p2: "#5cb8ff",
+  win: "#34d399",
+  loss: "#fb7185",
+  neutral: "#f3f4f8",
+  muted: "#9ca3b8",
+};
+
+function StatusStrip({
   view,
   yourTurn,
   youWon,
@@ -203,53 +242,80 @@ function StatusBadge({
   youWon: boolean;
   youLost: boolean;
 }) {
-  let variant: "win" | "loss" | "neutral" | "muted" = "muted";
+  let variant: StatusVariant = "muted";
   let text: string;
+  let badge: string;
+  let icon: React.ReactNode = <HourglassIcon />;
 
   if (view.status === "waiting") {
     text = "Waiting for another player nearby…";
+    badge = "···";
     variant = "muted";
+    icon = <HourglassIcon />;
   } else if (view.status === "won") {
+    badge = youWon ? "WIN" : youLost ? "LOSS" : "—";
     text = youWon ? "You won!" : youLost ? "You lost" : "Game over";
     variant = youWon ? "win" : youLost ? "loss" : "neutral";
+    icon = youWon ? <TrophyIcon /> : youLost ? <XIcon /> : <FlagIcon />;
   } else if (view.status === "draw") {
+    badge = "=";
     text = "It's a draw";
     variant = "neutral";
+    icon = <FlagIcon />;
   } else if (view.status === "abandoned") {
     if (youWon) {
+      badge = "WIN";
       text = "Opponent left — you win!";
       variant = "win";
+      icon = <TrophyIcon />;
     } else if (youLost) {
+      badge = "LOSS";
       text = "You were disconnected too long — match ended";
       variant = "loss";
+      icon = <XIcon />;
     } else {
+      badge = "—";
       text = "Match ended — both players disconnected";
       variant = "neutral";
+      icon = <FlagIcon />;
     }
   } else if (view.yourSlot === null) {
+    badge = "···";
     text = "Watching this game";
     variant = "muted";
+    icon = <HourglassIcon />;
   } else {
-    text = yourTurn ? "Your turn — drop a disc" : "Opponent's turn";
-    variant = yourTurn ? "neutral" : "muted";
+    const turnSlot = view.turnSlot;
+    badge = `P${turnSlot}`;
+    variant = turnSlot === 1 ? "p1" : "p2";
+    text = yourTurn ? "Your turn — pick a column" : "Opponent's turn";
+    icon = yourTurn ? <DotIcon /> : <HourglassIcon />;
   }
 
-  const className = {
-    win: "c4-badge-win",
-    loss: "c4-badge-loss",
-    neutral: "c4-badge-neutral",
-    muted: "c4-badge-muted",
-  }[variant];
+  const accent = ACCENT[variant];
 
   return (
-    <span className={`${className} inline-flex items-center gap-2 px-4 py-1.5 rounded-full`}>
-      {variant === "win" && <TrophyIcon />}
-      <span className="c4-label-lg">{text}</span>
-    </span>
+    <div className="c4-strip w-full max-w-sm rounded-2xl px-4 py-3 flex items-center justify-between gap-3 relative overflow-hidden">
+      <span className="absolute left-0 top-0 bottom-0 w-1" style={{ background: accent }} aria-hidden="true" />
+
+      <div className="flex items-center gap-3 pl-2 min-w-0">
+        <div className="c4-strip-badge c4-mono px-2.5 py-1 rounded-lg shrink-0" style={{ color: accent }}>
+          {badge}
+        </div>
+        <span className="c4-title text-[#f3f4f8] truncate">{text}</span>
+      </div>
+
+      <div
+        className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+        style={{ background: `${accent}26`, border: `1px solid ${accent}4D`, color: accent }}
+      >
+        {icon}
+      </div>
+    </div>
   );
 }
 
-const CELL_PX = 44; // 40px cell + the 4px gap between rows
+const CELL_PX = 56; // 48px cell + the 8px gap between rows
 
 function Board({ view, onDrop, disabled }: { view: C4View; onDrop: (col: number) => void; disabled: boolean }) {
   const cols = view.board[0]?.length ?? 7;
@@ -275,16 +341,16 @@ function Board({ view, onDrop, disabled }: { view: C4View; onDrop: (col: number)
   }, [view.board, rows, cols]);
 
   return (
-    <div className="c4-board-shell rounded-[20px] p-3 shadow-2xl inline-flex gap-1">
+    <div className="c4-board-shell rounded-[28px] p-4 flex gap-2">
       {Array.from({ length: cols }, (_, col) => (
         <button
           key={col}
           onClick={() => onDrop(col)}
           disabled={disabled}
           aria-label={`Drop in column ${col + 1}`}
-          className="group flex flex-col items-center gap-1 disabled:opacity-40"
+          className="group flex flex-col items-center gap-2 disabled:opacity-40"
         >
-          <span className="w-10 h-5 flex items-center justify-center text-[#a9abb2] group-disabled:text-[#5c616b]">
+          <span className="w-10 h-5 flex items-center justify-center text-[#9ca3b8]/50 group-disabled:text-[#9ca3b8]/20">
             <ChevronDownIcon />
           </span>
           {Array.from({ length: rows }, (_, row) => {
@@ -295,7 +361,7 @@ function Board({ view, onDrop, disabled }: { view: C4View; onDrop: (col: number)
                 key={row}
                 onAnimationEnd={() => isDropping && setDropCell(null)}
                 style={isDropping ? ({ "--drop-distance": `${-(row + 1) * CELL_PX}px` } as React.CSSProperties) : undefined}
-                className={`w-10 h-10 rounded-full ${cell === 0 ? "c4-board-well" : cell === 1 ? "c4-disc c4-disc-p1" : "c4-disc c4-disc-p2"} ${
+                className={`w-12 h-12 rounded-full ${cell === 0 ? "c4-board-well" : cell === 1 ? "c4-disc c4-disc-p1" : "c4-disc c4-disc-p2"} ${
                   isDropping ? "animate-c4-drop" : ""
                 }`}
               />
@@ -339,6 +405,51 @@ function TrophyIcon() {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  );
+}
+
+function XIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function FlagIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M5 21V4m0 1h12l-2.5 3.5L17 12H5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function HourglassIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M6 3h12M6 21h12M7 3c0 4 10 5 10 9s-10 5-10 9M17 3c0 4-10 5-10 9s10 5 10 9"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function DotIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" />
+      <circle cx="12" cy="12" r="4" fill="currentColor" />
     </svg>
   );
 }
