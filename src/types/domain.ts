@@ -1,0 +1,89 @@
+export type CoreState = "free" | "held" | "waiting_to_pass" | "sent" | "melted";
+
+export type PassLinkStatus = "pending" | "claimed" | "returned" | "expired";
+
+export type StreakResult = "met" | "missed";
+
+export interface GroupDoc {
+  _id: string;
+  name: string;
+  area: string;
+  inviteCode: string;
+  createdAt: Date;
+  streakDay: number;
+  streakDayStartedAt: Date;
+  shieldAvailable: boolean;
+  shieldEarnedAt: Date | null;
+  weekStartedAt: Date;
+}
+
+export interface CoreDoc {
+  _id: string; // same as groupId, one core per group
+  groupId: string;
+  state: CoreState;
+  holderId: string | null;
+  heldAt: Date | null;
+  /** Server-only secret melt deadline. Never serialize this to a client response. */
+  meltAt: Date | null;
+  isPracticeHold: boolean;
+  /** Set when state becomes waiting_to_pass; cleared once passed/taken. */
+  pointsPendingSave: number | null;
+  lastMeltedAt: Date | null;
+  /** When state is sent/waiting_to_pass(returned), tracks the active passLink id. */
+  activePassLinkId: string | null;
+  /** True once a returned link has used its 1h resend window and is awaiting resend. */
+  returnedAwaitingResend: boolean;
+  returnedAt: Date | null;
+  /** Set when state becomes waiting_to_pass (fresh, not yet sent); drives the 2h "never passes" timeout. Cleared on pass/return/free. */
+  waitingToPassSince: Date | null;
+  updatedAt: Date;
+}
+
+export interface PlayerDoc {
+  _id: string;
+  groupId: string;
+  nickname: string;
+  area: string;
+  recoverySecretHash: string;
+  firstHoldDone: boolean;
+  cooldownUntil: Date | null;
+  joinedAt: Date;
+  leftAt: Date | null;
+}
+
+export interface HoldDoc {
+  _id: string;
+  groupId: string;
+  playerId: string;
+  startedAt: Date;
+  endedAt: Date | null;
+  outcome: "safe" | "melted" | null;
+  points: number;
+  /** Server-only; copied from core.meltAt at hold creation for audit, never sent to client. */
+  meltAt: Date;
+  isPractice: boolean;
+  streakDayAtStart: number;
+}
+
+export interface PassLinkDoc {
+  _id: string;
+  groupId: string;
+  token: string;
+  fromPlayerId: string;
+  status: PassLinkStatus;
+  createdAt: Date;
+  expiresAt: Date;
+  claimedByPlayerId: string | null;
+  claimedAt: Date | null;
+  isResend: boolean;
+}
+
+export interface StreakDayDoc {
+  _id: string;
+  groupId: string;
+  dayNumber: number;
+  startedAt: Date;
+  endedAt: Date | null;
+  result: StreakResult | null;
+  distinctHolders: string[];
+}

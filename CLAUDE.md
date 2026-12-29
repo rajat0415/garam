@@ -1,0 +1,45 @@
+# GARAM
+
+A mobile-first game: one group passes one hot core through WhatsApp links and
+keeps a shared streak alive. First goal: a 7-day test with ~15 friends.
+
+## Stack
+- Next.js App Router, TypeScript strict, Tailwind, deployed on Vercel (frontend AND backend: API routes / Server Actions).
+- MongoDB Atlas (not Postgres/Supabase — changed by explicit user decision). No RLS; all access control is enforced in server code only. Connection string lives in `.env.local`, never in the browser or in git.
+- Zod for input validation, Vitest for rules-engine tests, Playwright for a full pass-chain E2E test.
+- All tunable numbers live in `src/lib/config.ts` (`GARAM_CONFIG`).
+
+## Rules (source of truth — do not drift from these without asking)
+
+1. A group has a name, an area, an invite link and exactly one core.
+2. Core states: `free`, `held`, `waiting_to_pass`, `sent`, `melted`.
+3. TAKE: tapping "Take it" starts a hold. The server secretly picks a melt time between 8–60s, shorter times more likely when the core is hot. That time is never sent or logged to the browser.
+4. HOLD: points = `floor(seconds^2 / 2)`. Shown live.
+5. LET GO: server compares its own clock to the melt time, 300ms grace. In time → points saved, state becomes `waiting_to_pass`. Late → melt. Closing the page never stops the clock (lazy expiry on next read/action).
+6. PASS: single-use link, shared via native share sheet with `wa.me` fallback. First tap on "Take it" wins the core.
+7. Unclaimed link after 2h → returns to sender, hotter, with 1h to resend. Then free for anyone. A holder who never passes for 2h → core goes free.
+8. All these timers pause 11pm–7am IST (`GARAM_CONFIG.quietHours`).
+9. A player can't retake the core until 2 other people have held it since (1 if group has <4 joined players).
+10. STREAK: midnight–midnight Asia/Kolkata. Distinct holders required: 3 (days 1–3), 5 (days 4–7), 8 (day 8+) — capped at 60% of players active in the last 3 days, floor 2. Met → day++. Missed → day resets to 1.
+11. MELT: holder loses that hold's points, 24h cooldown from holding again, streak resets to Day 1, new free core appears after 10 min.
+12. SHIELD: one per 7 days, max stock 1, absorbs exactly one melt.
+13. A player's first-ever hold is practice: can't melt before 15s, ends safely at 15s, UI says so.
+
+## Technical invariants
+- WhatsApp/any link-preview fetch is a GET. GET must NEVER mutate core state — only a POST from an explicit "Take it" tap can (`src/lib/rules/linkPreviewGuard.ts`).
+- Every state transition is one atomic, single-document `findOneAndUpdate` with a filter on the expected current state (`src/lib/db/atomicActions.ts`) — this is the race-safety guarantee (MongoDB's per-document atomicity), replacing the originally-specified Postgres row-locked function.
+- No cron. All expiry (link timeouts, holder timeouts, melt detection, day rollover, weekly leaderboard reset) is computed lazily from stored timestamps whenever anyone loads a page or takes an action.
+- Heat shown to clients is a hint with small false alarms (`src/lib/rules/heat.ts`), never the exact melt deadline.
+- No GPS, contacts, phone numbers, or real names. Nicknames are filtered (`src/lib/validation.ts`).
+
+## Working agreement
+- Build in the phases below; stop and wait for explicit OK after each.
+- After each phase: run typecheck (`npx tsc --noEmit`), tests (`npm test`), build (`npm run build`), and show phone-size screenshots once there's UI.
+- Never push or deploy without asking first.
+
+## Phases
+1. **Rules engine + DB functions** (this phase) — done: config, types, pure rules functions, atomic Mongo actions + fake-store race tests, Zod validation, Vitest suite (races, link previews, expiry, midnight, quiet hours, melts, shields, practice hold).
+2. Take / hold / let-go / pass — working end-to-end between two phones.
+3. Group home, streak, leaderboard, trail, how-to-play.
+4. Visuals (molten-core canvas/shader), sound, link preview images, share cards.
+5. Admin page, privacy page, README with exact MongoDB Atlas + Vercel setup steps.

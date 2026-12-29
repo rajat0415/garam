@@ -1,0 +1,85 @@
+// All tunable numbers for GARAM live here, per spec. Times are in ms unless named otherwise.
+
+export const GARAM_CONFIG = {
+  // Rule 3: melt window while held
+  melt: {
+    minSeconds: 8,
+    maxSeconds: 60,
+    // Grace period for LET GO vs server clock (rule 5)
+    graceMs: 300,
+    // How much a "hot" core (see heat.ts) skews the melt-time distribution
+    // toward the minimum. 0 = uniform, 1 = fully skewed to minSeconds.
+    hotSkewMax: 0.7,
+  },
+
+  // Rule 4: points = floor(seconds^2 / 2)
+  points: {
+    formula: (heldSeconds: number) => Math.floor((heldSeconds * heldSeconds) / 2),
+  },
+
+  // Rule 7: pass link lifecycle
+  passLink: {
+    firstWindowMs: 2 * 60 * 60 * 1000, // 2h to be taken
+    resendWindowMs: 1 * 60 * 60 * 1000, // 1h to resend after returning
+  },
+
+  // Rule 7: holder who never passes
+  holdPassTimeoutMs: 2 * 60 * 60 * 1000,
+
+  // Rule 8: quiet hours (Asia/Kolkata), timers pause in this window
+  quietHours: {
+    timezone: "Asia/Kolkata",
+    startHour: 23, // 11pm
+    endHour: 7, // 7am
+  },
+
+  // Rule 9: cooldown before the same player can hold again
+  cooldown: {
+    othersNeededDefault: 2,
+    othersNeededSmallGroup: 1,
+    smallGroupThreshold: 4, // fewer than this many joined players => relaxed cooldown
+  },
+
+  // Rule 10: streak
+  streak: {
+    timezone: "Asia/Kolkata",
+    // day number (1-indexed) -> distinct players required that day
+    distinctPlayersRequired: (day: number) => {
+      if (day <= 3) return 3;
+      if (day <= 7) return 5;
+      return 8;
+    },
+    // never ask for more than this fraction of players active in the last 3 days
+    maxFractionOfActivePlayers: 0.6,
+    minRequiredFloor: 2,
+    activeWindowMs: 3 * 24 * 60 * 60 * 1000,
+  },
+
+  // Rule 11: melt consequences
+  meltConsequences: {
+    holderCooldownMs: 24 * 60 * 60 * 1000,
+    newCoreDelayMs: 10 * 60 * 1000,
+  },
+
+  // Rule 12: shield
+  shield: {
+    earnEveryMs: 7 * 24 * 60 * 60 * 1000,
+    maxStock: 1,
+  },
+
+  // Rule 13: practice hold (first ever hold for a player)
+  practiceHold: {
+    minSafeSeconds: 15,
+  },
+
+  // Leaderboard
+  leaderboard: {
+    timezone: "Asia/Kolkata",
+    weekResetWeekday: 1, // Monday
+  },
+
+  // Polling cadence while held (client -> server)
+  pollMs: 1000,
+} as const;
+
+export type GaramConfig = typeof GARAM_CONFIG;

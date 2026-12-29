@@ -1,36 +1,102 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# GARAM
 
-## Getting Started
+A mobile-first game: one group passes one hot core through WhatsApp links and keeps a shared streak alive.
 
-First, run the development server:
+Stack: Next.js (App Router) on Vercel for both frontend and API routes, MongoDB Atlas for storage. No cron — every
+expiry (melt, link timeout, midnight rollover) is computed lazily when someone loads a page or takes an action. See
+`CLAUDE.md` for the full rules reference.
+
+## 1. Set up MongoDB Atlas (free tier)
+
+1. Go to [mongodb.com/cloud/atlas/register](https://www.mongodb.com/cloud/atlas/register) and create a free account.
+2. Create a new **Project** (any name, e.g. "garam").
+3. Inside the project, click **Build a Database** → choose **M0 Free**. Pick any cloud/region close to your
+   players. Click **Create**.
+4. **Database user**: when prompted, create a username and a strong password. Save both — you'll need them for the
+   connection string. (You can also add one later under **Database Access**.)
+5. **Network access**: under **Network Access**, add an IP entry of `0.0.0.0/0` ("Allow access from anywhere"). This
+   is required because Vercel's serverless functions don't have a fixed IP. The database is still protected by the
+   username/password.
+6. Once the cluster is up, click **Connect** → **Drivers** → copy the connection string. It looks like:
+   ```
+   mongodb+srv://<username>:<password>@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0
+   ```
+7. Replace `<username>` and `<password>` with the values from step 4. This full string is your `MONGODB_URI`.
+8. Pick a database name (anything, e.g. `garam`) — this is `MONGODB_DB_NAME`. The app creates all collections and
+   indexes automatically on first use; you don't need to create anything manually in Atlas.
+
+## 2. Local development
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.local.example .env.local
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Fill in `.env.local`:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variable | Value |
+|---|---|
+| `MONGODB_URI` | The connection string from step 1.7 above |
+| `MONGODB_DB_NAME` | `garam` (or whatever you chose) |
+| `AUTH_SECRET` | A long random string — generate one with `openssl rand -hex 32` |
+| `ADMIN_SECRET` | Another long random string (gate for `/admin`) — generate the same way |
+| `NEXT_PUBLIC_BASE_URL` | `http://localhost:3000` for local dev |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Then:
 
-## Learn More
+```bash
+npm install
+npm run dev
+```
 
-To learn more about Next.js, take a look at the following resources:
+Open [http://localhost:3000](http://localhost:3000).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+To test from a phone on the same Wi-Fi, set `NEXT_PUBLIC_BASE_URL` to `http://<your-laptop-LAN-IP>:3000` and add that
+IP to `allowedDevOrigins` in `next.config.ts`, then restart `npm run dev`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 3. Deploy to Vercel
 
-## Deploy on Vercel
+1. Push this repo to GitHub (or GitLab/Bitbucket).
+2. Go to [vercel.com/new](https://vercel.com/new) and import the repo. Framework preset auto-detects as Next.js —
+   leave build settings as default.
+3. Before the first deploy, add the environment variables under **Settings → Environment Variables** (do this for
+   both Production and Preview):
+   - `MONGODB_URI`
+   - `MONGODB_DB_NAME`
+   - `AUTH_SECRET`
+   - `ADMIN_SECRET`
+   - `NEXT_PUBLIC_BASE_URL` — set this to your real Vercel URL, e.g. `https://garam.vercel.app` (or your custom
+     domain). Pass links, share cards, and OG images all depend on this being correct and public.
+4. Click **Deploy**. Vercel builds and hosts both the pages and the API routes — no separate backend needed.
+5. After the first deploy, if you change the domain (e.g. add a custom domain) update `NEXT_PUBLIC_BASE_URL` and
+   redeploy, since it's baked in at build/request time for share links.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## 4. Verify it's working
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Open the deployed URL, create a group, and confirm you land on the group home page.
+- Tap "Take it", confirm the core visual and timer work, then "Let go" before it melts.
+- Share a pass link (native share sheet or copy link) to a second phone/browser and confirm it can claim the core.
+- Visit `/admin` and enter your `ADMIN_SECRET` to see live metrics.
+
+## Admin page
+
+`/admin` is unlisted (not linked from the app) and gated by `ADMIN_SECRET`. It shows players/day, retention, melts,
+pass-link take rates, average time-to-take, and per-group streak history — all computed directly from the database,
+no outside analytics.
+
+## Project structure
+
+- `src/lib/rules/` — pure, unit-tested game rules (melt timing, points, streak, cooldowns, quiet hours).
+- `src/lib/db/atomicActions.ts` — every state transition as a single atomic `findOneAndUpdate`, which is what makes
+  concurrent taps (two phones racing for the same core) race-safe without database transactions.
+- `src/lib/engine/` — orchestration that wires rules + DB together (take/let-go/pass flows, lazy expiry, metrics).
+- `src/app/api/` — API routes (Vercel serverless functions).
+- `src/app/` — pages (group home, hold, pass-link landing, leaderboard, trail, admin, privacy).
+
+## Testing
+
+```bash
+npx tsc --noEmit   # typecheck
+npm run lint       # eslint
+npm test           # vitest — rules engine + race-condition tests
+npm run build      # production build
+```
