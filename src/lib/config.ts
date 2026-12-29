@@ -55,10 +55,10 @@ export const GARAM_CONFIG = {
     activeWindowMs: 3 * 24 * 60 * 60 * 1000,
   },
 
-  // Rule 11: melt consequences
+  // Rule 11: melt consequences. A new core is free immediately, and anyone
+  // -- including whoever just melted it -- can take it right away.
   meltConsequences: {
-    holderCooldownMs: 24 * 60 * 60 * 1000,
-    newCoreDelayMs: 10 * 60 * 1000,
+    newCoreDelayMs: 0,
   },
 
   // Rule 12: shield

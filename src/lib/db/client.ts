@@ -1,7 +1,9 @@
 import { MongoClient, type Db } from "mongodb";
 
 const uri = process.env.MONGODB_URI;
-const dbName = process.env.MONGODB_DB_NAME ?? "garam";
+// `||`, not `??`: a blank MONGODB_DB_NAME (set but empty) must also fall
+// back, or the driver silently uses Mongo's own default "test" database.
+const dbName = process.env.MONGODB_DB_NAME || "garam";
 
 declare global {
   var _garamMongoClientPromise: Promise<MongoClient> | undefined;

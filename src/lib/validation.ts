@@ -57,3 +57,7 @@ export const passCoreSchema = z.object({
 export const leaveGroupSchema = z.object({
   groupId: z.string().min(1),
 });
+
+export const c4MoveSchema = z.object({
+  col: z.number().int().min(0).max(6),
+});

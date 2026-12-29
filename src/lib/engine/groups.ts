@@ -93,7 +93,6 @@ export async function findOrJoinGroupByArea(opts: { area: string; nickname: stri
     area: opts.area,
     recoverySecretHash: sha256Hex(recoverySecret),
     firstHoldDone: false,
-    cooldownUntil: null,
     joinedAt: now,
     leftAt: null,
   });
@@ -114,7 +113,6 @@ export async function joinGroupById(opts: { groupId: string; nickname: string; a
     area: opts.area,
     recoverySecretHash: sha256Hex(recoverySecret),
     firstHoldDone: false,
-    cooldownUntil: null,
     joinedAt: now,
     leftAt: null,
   });

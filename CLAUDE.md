@@ -1,7 +1,29 @@
 # GARAM
 
-A mobile-first game: one group passes one hot core through WhatsApp links and
-keeps a shared streak alive. First goal: a 7-day test with ~15 friends.
+A mobile-first games site, not a single game: nickname + area entry (`/`) leads
+to a game picker (`/games`), which currently lists two games:
+1. **GARAM** — one group passes one hot core through WhatsApp links and keeps a
+   shared streak alive. The original, still the flagship game.
+2. **Connect 4** — 1-on-1, matched with another player in the same area.
+First goal: a 7-day test with ~15 friends.
+
+## Multi-game architecture (changed by explicit user decision, was GARAM-only)
+- `/` collects nickname + GPS-resolved area once, holding them only in
+  `sessionStorage` (`src/lib/client/identity.ts`) — no server call yet.
+- `/games` (`GamesClient.tsx`) reads that and offers each game as a card; picking
+  one POSTs nickname+area to that game's own "enter" endpoint.
+- Each game owns its identity independently — there is no shared cross-game user
+  record. GARAM keeps its existing `garam_player` cookie/`PlayerDoc` untouched.
+  Connect 4 has its own minimal cookie/id (`src/lib/auth/c4session.ts`, `garam_c4_user`)
+  and stores nickname inline on its game doc — no separate player collection.
+  This keeps each game's blast radius small; adding a game never risks another.
+- Connect 4 matchmaking (`src/lib/engine/connect4.ts`): resumes a game you're
+  already in for that area, else atomically joins someone else's single-player
+  `waiting` game (same get-or-create-by-area spirit as GARAM groups), else starts
+  a new waiting one. Moves use a `version` field as an optimistic-concurrency
+  guard — the same "filter on expected current state" atomicity pattern as every
+  GARAM core transition, just via a version number since board state is complex
+  to filter on directly.
 
 ## Stack
 - Next.js App Router, TypeScript strict, Tailwind, deployed on Vercel (frontend AND backend: API routes / Server Actions).
@@ -21,7 +43,7 @@ keeps a shared streak alive. First goal: a 7-day test with ~15 friends.
 8. All these timers pause 11pm–7am IST (`GARAM_CONFIG.quietHours`).
 9. A player can't retake the core until 2 other people have held it since (1 if group has <4 joined players).
 10. STREAK: midnight–midnight Asia/Kolkata. Distinct holders required: 3 (days 1–3), 5 (days 4–7), 8 (day 8+) — capped at 60% of players active in the last 3 days, floor 2. Met → day++. Missed → day resets to 1.
-11. MELT: holder loses that hold's points, 24h cooldown from holding again, streak resets to Day 1, new free core appears after 10 min.
+11. MELT: holder loses that hold's points, streak resets to Day 1 (unless absorbed by a shield), and the core is free again immediately — anyone, including the player it just melted on, can take it right away. No holder cooldown and no delay before a new core appears. Changed by explicit user decision from the original 24h cooldown / 10-min delay.
 12. SHIELD: one per 7 days, max stock 1, absorbs exactly one melt.
 13. A player's first-ever hold is practice: can't melt before 15s, ends safely at 15s, UI says so.
 

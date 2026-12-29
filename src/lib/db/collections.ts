@@ -1,6 +1,6 @@
 import type { Collection } from "mongodb";
 import { getDb } from "./client";
-import type { CoreDoc, GroupDoc, HoldDoc, PassLinkDoc, PlayerDoc, StreakDayDoc } from "@/types/domain";
+import type { C4GameDoc, CoreDoc, GroupDoc, HoldDoc, PassLinkDoc, PlayerDoc, StreakDayDoc } from "@/types/domain";
 
 let indexesEnsured = false;
 
@@ -16,6 +16,8 @@ async function ensureIndexes(): Promise<void> {
     db.collection<HoldDoc>("holds").createIndex({ groupId: 1, startedAt: -1 }),
     db.collection<PassLinkDoc>("passLinks").createIndex({ token: 1 }, { unique: true }),
     db.collection<StreakDayDoc>("streakDays").createIndex({ groupId: 1, dayNumber: -1 }),
+    db.collection<C4GameDoc>("c4Games").createIndex({ areaKey: 1, status: 1 }),
+    db.collection<C4GameDoc>("c4Games").createIndex({ areaKey: 1, "players.userId": 1, status: 1 }),
   ]);
   indexesEnsured = true;
 }
@@ -54,4 +56,10 @@ export async function streakDaysCol(): Promise<Collection<StreakDayDoc>> {
   await ensureIndexes();
   const db = await getDb();
   return db.collection<StreakDayDoc>("streakDays");
+}
+
+export async function c4GamesCol(): Promise<Collection<C4GameDoc>> {
+  await ensureIndexes();
+  const db = await getDb();
+  return db.collection<C4GameDoc>("c4Games");
 }

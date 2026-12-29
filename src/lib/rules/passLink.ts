@@ -14,10 +14,6 @@ export function computeHolderPassTimeout(heldAt: Date): Date {
   return addDurationSkippingQuietHours(heldAt, GARAM_CONFIG.holdPassTimeoutMs);
 }
 
-export function computeMeltCooldownEnd(meltedAt: Date): Date {
-  return new Date(meltedAt.getTime() + GARAM_CONFIG.meltConsequences.holderCooldownMs);
-}
-
 export function computeNewCoreAvailableAt(meltedAt: Date): Date {
   return new Date(meltedAt.getTime() + GARAM_CONFIG.meltConsequences.newCoreDelayMs);
 }

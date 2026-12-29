@@ -24,8 +24,3 @@ export function canPlayerTakeCore(opts: {
   others.delete(opts.playerId);
   return others.size >= needed;
 }
-
-export function isOnMeltCooldown(cooldownUntil: Date | null, now: Date): boolean {
-  if (!cooldownUntil) return false;
-  return now.getTime() < cooldownUntil.getTime();
-}

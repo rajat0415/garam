@@ -48,7 +48,6 @@ export interface PlayerDoc {
   area: string;
   recoverySecretHash: string;
   firstHoldDone: boolean;
-  cooldownUntil: Date | null;
   joinedAt: Date;
   leftAt: Date | null;
 }
@@ -88,4 +87,29 @@ export interface StreakDayDoc {
   endedAt: Date | null;
   result: StreakResult | null;
   distinctHolders: string[];
+}
+
+export type C4Status = "waiting" | "active" | "won" | "draw";
+/** 0 = empty, 1/2 = which player's piece occupies a cell. */
+export type C4Cell = 0 | 1 | 2;
+
+export interface C4PlayerSlot {
+  userId: string;
+  nickname: string;
+}
+
+export interface C4GameDoc {
+  _id: string;
+  areaKey: string;
+  area: string;
+  status: C4Status;
+  board: C4Cell[][];
+  /** Index 0 is slot 1 (goes first), index 1 is slot 2. */
+  players: C4PlayerSlot[];
+  turnSlot: 1 | 2;
+  winnerSlot: 1 | 2 | null;
+  /** Optimistic-concurrency guard: a move only applies if this matches, same spirit as every other atomic transition in this app. */
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
 }

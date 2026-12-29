@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canPlayerTakeCore, othersNeededToRetake, isOnMeltCooldown } from "@/lib/rules/cooldown";
+import { canPlayerTakeCore, othersNeededToRetake } from "@/lib/rules/cooldown";
 
 describe("rule 9: cooldown before retaking the core", () => {
   it("needs 2 others in a group of 4+", () => {
@@ -47,13 +47,5 @@ describe("rule 9: cooldown before retaking the core", () => {
       distinctHoldersSinceLastHold: new Set(["p2"]),
     });
     expect(result).toBe(true);
-  });
-
-  it("melt cooldown (24h) blocks holding regardless of who else has held", () => {
-    const now = new Date("2026-01-05T12:00:00.000Z");
-    const cooldownUntil = new Date("2026-01-06T06:00:00.000Z");
-    expect(isOnMeltCooldown(cooldownUntil, now)).toBe(true);
-    expect(isOnMeltCooldown(cooldownUntil, new Date("2026-01-06T07:00:00.000Z"))).toBe(false);
-    expect(isOnMeltCooldown(null, now)).toBe(false);
   });
 });

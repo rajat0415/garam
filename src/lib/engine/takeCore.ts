@@ -8,7 +8,7 @@ import type { PlayerDoc } from "@/types/domain";
 
 export type TakeResult =
   | { ok: true; isPractice: boolean }
-  | { ok: false; reason: "melt_cooldown" | "retake_cooldown" | "core_not_available" | "invalid_link" };
+  | { ok: false; reason: "retake_cooldown" | "core_not_available" | "invalid_link" };
 
 /**
  * Rule 3 (TAKE) + rule 6 (claiming via a pass link). The melt deadline
@@ -19,7 +19,7 @@ export async function takeCore(opts: { groupId: string; player: PlayerDoc; passT
   const now = new Date();
   const { group, core } = await resolveLazyExpiry(opts.groupId);
 
-  const blocked = await checkTakeCooldown({ groupId: opts.groupId, player: opts.player, now });
+  const blocked = await checkTakeCooldown({ groupId: opts.groupId, player: opts.player });
   if (blocked) return { ok: false, reason: blocked };
 
   const cores = await coresCol();

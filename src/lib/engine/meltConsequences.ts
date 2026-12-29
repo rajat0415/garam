@@ -1,16 +1,16 @@
-import { groupsCol, holdsCol, playersCol, streakDaysCol } from "@/lib/db/collections";
+import { groupsCol, holdsCol, streakDaysCol } from "@/lib/db/collections";
 import { applyShieldToMelt } from "@/lib/rules/shield";
-import { GARAM_CONFIG } from "@/lib/config";
 
 /**
  * Rule 11 (MELT consequences) + rule 12 (shield). Finds the still-open hold
- * for this group, closes it as melted, puts its holder on a 24h cooldown,
- * and either absorbs the melt with a shield or resets the streak to Day 1.
+ * for this group, closes it as melted, and either absorbs the melt with a
+ * shield or resets the streak to Day 1. The core itself is freed again
+ * immediately (see newCoreDelayMs) and anyone, including whoever just
+ * melted it, can take it right away -- there's no holder cooldown.
  * Shared by the explicit LET GO (too late) and lazy melt-detection paths.
  */
 export async function applyMeltConsequences(groupId: string, now: Date): Promise<void> {
   const groups = await groupsCol();
-  const players = await playersCol();
   const holds = await holdsCol();
   const streakDays = await streakDaysCol();
 
@@ -20,10 +20,6 @@ export async function applyMeltConsequences(groupId: string, now: Date): Promise
   const openHold = await holds.findOne({ groupId, endedAt: null }, { sort: { startedAt: -1 } });
   if (openHold) {
     await holds.updateOne({ _id: openHold._id }, { $set: { endedAt: now, outcome: "melted", points: 0 } });
-    await players.updateOne(
-      { _id: openHold.playerId },
-      { $set: { cooldownUntil: new Date(now.getTime() + GARAM_CONFIG.meltConsequences.holderCooldownMs) } },
-    );
   }
 
   const { absorbed, shieldAvailable } = applyShieldToMelt(group.shieldAvailable);
