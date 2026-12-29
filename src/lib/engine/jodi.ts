@@ -196,11 +196,26 @@ export async function findOrJoinJodiGame(opts: {
   return { gameId };
 }
 
-/** Records that `userId` was just seen (a view poll or a flip), clearing any disconnect timer. */
+/**
+ * Records that `userId` was just seen (a view poll or a flip), clearing any
+ * disconnect timer. Same throttled-write shape as Connect4's touchPresence:
+ * the filter only matches a stale (or mid-disconnect) player, so a poll that
+ * finds nothing to update writes nothing at all instead of paying a
+ * write-concern round trip on every single 1-2s poll.
+ */
 async function touchPresence(gameId: string, userId: string, now: Date): Promise<void> {
   const games = await jodiGamesCol();
+  const staleBefore = new Date(now.getTime() - GARAM_CONFIG.presenceHeartbeatMinIntervalMs);
   await games.updateOne(
-    { _id: gameId, "players.userId": userId },
+    {
+      _id: gameId,
+      players: {
+        $elemMatch: {
+          userId,
+          $or: [{ lastSeenAt: { $lt: staleBefore } }, { disconnectedSince: { $ne: null } }],
+        },
+      },
+    },
     { $set: { "players.$[elem].lastSeenAt": now, "players.$[elem].disconnectedSince": null } },
     { arrayFilters: [{ "elem.userId": userId }] },
   );

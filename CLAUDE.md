@@ -128,6 +128,17 @@ First goal: a 7-day test with ~15 friends.
   the other player (`status: "abandoned"`, `winnerSlot` set) — lazy, recomputed
   on every read, no cron, same spirit as GARAM's `resolveLazyExpiry`. Coming back
   within the 30s window (another poll/move) clears the timer and nothing happens.
+  `touchPresence`'s update filter only matches a player whose `lastSeenAt` is
+  already older than `GARAM_CONFIG.presenceHeartbeatMinIntervalMs` (5s) or who's
+  mid-disconnect — a poll that finds nothing to update writes nothing at all.
+  This was a deliberate latency fix (diagnosed live, not theoretical): with
+  `w=majority` in the Atlas connection string, every heartbeat write had been
+  paying a full majority-write-concern round trip on literally every 1-2s poll
+  from every active player; throttling the write to once per
+  `presenceHeartbeatMinIntervalMs` cuts that write volume ~5x. Jodi's own
+  `touchPresence` (`src/lib/engine/jodi.ts`) uses the identical throttled-filter
+  shape, same reasoning. Verified live: back-to-back polls 0.4s apart only
+  updated `lastSeenAt` on the first one.
 
 ## Jodi (memory match — built, all phases J1–J6 done)
 Built as its own set of phases (J1–J6), separate from GARAM's phases below,

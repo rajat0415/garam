@@ -89,6 +89,14 @@ export const GARAM_CONFIG = {
     disconnectGraceMs: 30 * 1000,
   },
 
+  // Shared by Connect4's and Jodi's touchPresence: a heartbeat write is only
+  // actually issued if the stored lastSeenAt is older than this -- every poll
+  // in between matches zero documents (its filter excludes already-fresh
+  // players) and so writes nothing, avoiding a majority-write-concern round
+  // trip on every single 1-2s poll. Must stay comfortably below both
+  // presence timeouts above/below so staleness is still caught in time.
+  presenceHeartbeatMinIntervalMs: 5 * 1000,
+
   // Connect 4 lifetime scoring, credited to each account on every finished
   // match (win/draw/loss, including a forfeit) -- feeds the leaderboards.
   c4Points: {

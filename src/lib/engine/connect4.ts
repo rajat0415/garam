@@ -69,11 +69,27 @@ export async function findOrJoinC4Game(opts: { area: string; userId: string }): 
   return { gameId };
 }
 
-/** Records that `userId` was just seen (a view poll or a move), clearing any disconnect timer. */
+/**
+ * Records that `userId` was just seen (a view poll or a move), clearing any
+ * disconnect timer. The filter only matches a player whose heartbeat is
+ * actually stale (or who's mid-disconnect) -- a poll that finds nothing to
+ * update writes nothing at all, so the common case (polling every 1-2s, but
+ * only needing a fresh heartbeat every presenceHeartbeatMinIntervalMs) skips
+ * the write-concern round trip instead of paying it on every single poll.
+ */
 async function touchPresence(gameId: string, userId: string, now: Date): Promise<void> {
   const games = await c4GamesCol();
+  const staleBefore = new Date(now.getTime() - GARAM_CONFIG.presenceHeartbeatMinIntervalMs);
   await games.updateOne(
-    { _id: gameId, "players.userId": userId },
+    {
+      _id: gameId,
+      players: {
+        $elemMatch: {
+          userId,
+          $or: [{ lastSeenAt: { $lt: staleBefore } }, { disconnectedSince: { $ne: null } }],
+        },
+      },
+    },
     { $set: { "players.$[elem].lastSeenAt": now, "players.$[elem].disconnectedSince": null } },
     { arrayFilters: [{ "elem.userId": userId }] },
   );
