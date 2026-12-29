@@ -1,10 +1,13 @@
 # GARAM
 
 A mobile-first games site, not a single game: nickname + area entry (`/`) leads
-to a game picker (`/games`), which currently lists two games:
+to a game picker (`/games`), which currently lists three games:
 1. **GARAM** — one group passes one hot core through WhatsApp links and keeps a
    shared streak alive. The original, still the flagship game.
 2. **Connect 4** — 1-on-1, matched with another player in the same area.
+3. **Jodi** (memory match — see "Jodi" section below) — 1-on-1, 24 pairs on a
+   shared 48-card board, against another player in the same area or a
+   computer opponent.
 First goal: a 7-day test with ~15 friends.
 
 ## Accounts (changed by explicit user decision, was anonymous nickname entry)
@@ -105,6 +108,102 @@ First goal: a 7-day test with ~15 friends.
   on every read, no cron, same spirit as GARAM's `resolveLazyExpiry`. Coming back
   within the 30s window (another poll/move) clears the timer and nothing happens.
 
+## Jodi (memory match — built, all phases J1–J6 done)
+Built as its own set of phases (J1–J6), separate from GARAM's phases below,
+since it's a whole new game added after GARAM and Connect 4 were both already
+live. Supabase Realtime (push notifications for live play) was in the user's
+original spec but explicitly dropped by user decision — Jodi ships on
+polling only (`GARAM_CONFIG.jodiPollMs`, 2s), the same pattern Connect4
+already uses, and the polling fallback the spec itself calls for anyway.
+- **J1 — rules engine:** `src/lib/rules/jodi.ts` — pure, DB-free board and
+  turn logic. `JODI_SYMBOLS` is the canonical 24-symbol id list (doubles as
+  the SVG asset name and screen-reader label once a card is flipped, J4).
+  `shuffleJodiBoard` takes an injectable RNG so shuffling is testable.
+  `flipJodiCard` is a pure reducer over `JodiCoreState`: a match scores a
+  point and lets the same player go again; a mismatch doesn't resolve
+  immediately — it sets `pendingMismatchAt` (now + `jodiMismatchDelayMs`) and
+  blocks every further flip (`reason: "pending_mismatch"`, covering "ignore
+  extra taps while two cards are open") until `resolveJodiMismatch` is called
+  with a `now` past that deadline, which flips the pair back and passes the
+  turn — lazy, no cron, same pattern as GARAM's melt/link expiry and
+  Connect4's presence timeout. `jodiTurnTimeoutWinner` is the 24h stuck-turn
+  rule (`GARAM_CONFIG.jodiTurnTimeout`): forfeits to the other player only if
+  at least `minPairsForForfeit` (5) pairs were already found, otherwise the
+  match is void. `jodiRematchStarter` alternates the starting player from
+  whoever started the previous match. `src/lib/rules/jodiBot.ts` is the
+  computer opponent's memory (see J5). Tests: `jodi.test.ts` (always-24-pairs,
+  match-scores-and-replays, mismatch-passes-turn-after-delay,
+  extra-taps-ignored, final-score-sums-to-24, draws at 12-12, the 24h rule at
+  and below its 5-pair threshold, rematch alternation) and `jodiBot.test.ts`
+  (memory capacity/forgetting, known-pair play, never using unwitnessed cards).
+- **J2 — matchmaking, API, fairness:** `src/lib/engine/jodi.ts`, same
+  get-or-create-by-area matchmaking spirit as Connect4 (`findOrJoinJodiGame`),
+  atomic `findOneAndUpdate`s filtered on `version` (same optimistic-concurrency
+  pattern as `C4GameDoc.version`). `/api/jodi/enter`, `/api/jodi/[gameId]`
+  (view), `/api/jodi/[gameId]/flip`, `/api/jodi/[gameId]/end`,
+  `/api/jodi/[gameId]/rematch`. Fairness: `getJodiView`'s `board` array is
+  `null` for every index that isn't currently revealed or open — the real
+  48-symbol `board` never leaves the server whole. `resolveJodiGame` is the
+  lazy per-read/action resolver (mismatch auto-flip-back, 24h forfeit, and
+  driving the bot's own turn -- see J5), same no-cron spirit as everything
+  else here.
+- **J3 — replay-on-return:** `JodiGameDoc.flipLog` (every flip, in order) plus
+  a per-player `seenFlipCount`. `getJodiView`'s `pendingReplay` is
+  `flipLog.slice(me.seenFlipCount)`, **including the symbol** for every
+  entry (even a since-hidden mismatch) — safe because, by the time a player
+  returns, that flip already happened live in front of the opponent and
+  would have been visible to this player too had they been online; the only
+  thing that must never leak is a card nobody has flipped yet. A present
+  player's `seenFlipCount` auto-advances every time someone flips (in
+  `attemptFlip`, for the mover and for anyone whose `lastSeenAt` is still
+  within the normal online window) so a player who was live for a flip is
+  never shown a "replay" of it — only a player who'd actually gone stale
+  falls behind and gets the catch-up sequence on return. `JodiClient.tsx`
+  plays the backlog back locally (one flip at a time, mismatches flipping
+  back after ~1s) before `POST .../replay-ack` unblocks their own next move;
+  a "Watch again" option re-runs the same snapshot.
+- **J4 — visuals:** `src/components/jodi/JodiIcons.tsx` — 24 original,
+  bold line-art SVGs (not copied art), one per `JODI_SYMBOLS` id, varied in
+  silhouette (not just color) so they're distinguishable without relying on
+  color alone; `JODI_LABELS` gives each a screen-reader name, announced only
+  once a card is flipped. `.jodi-*` classes in `globals.css`: a 3D card flip
+  (perspective + `backface-visibility`), a quick glow-pulse on match (with a
+  chime via Web Audio, `JodiClient.tsx`), and a `prefers-reduced-motion`
+  fallback that swaps the 3D rotation for a plain opacity cross-fade, per the
+  spec. Same satin-dark palette/fonts as Connect4/home, scoped to `/jodi` via
+  `src/app/jodi/layout.tsx` (same wrapper-div pattern as `c4/layout.tsx`).
+- **J5 — computer opponent:** `src/lib/rules/jodiBot.ts`. `JodiBotMemory`
+  only ever contains cards the bot has actually witnessed get flipped
+  (its own flips and the human's, via `botWitnessCard` in `attemptFlip`),
+  capped at `JODI_BOT_CAPACITY` entries (easy 8, medium 20, hard 48 ≈
+  perfect memory) — oldest forgotten first. `chooseJodiBotFlip` plays a
+  known match if one card is already open, else a known pair, else explores
+  a card it hasn't seen (never peeking at the real board). A `vsComputer`
+  match is a solo match (`findOrJoinJodiGame({vsComputer: true, botDifficulty})`);
+  `resolveJodiGame` drives the bot's own turn(s) synchronously via
+  `runBotTurn` the moment it becomes its turn (on the human's next
+  poll/action), reusing its own ~1.2s mismatch delay before the turn
+  actually passes back. Bot matches never credit `jodiWins/jodiLosses/
+  jodiDraws/jodiPoints` (`creditJodiResult` returns early for
+  `vsComputer` games) — no real second player to credit, and it would
+  otherwise be free-farmable leaderboard points against a memory-capped
+  opponent.
+- **J6 — leaderboard + docs + verification:** `jodiWins`/`jodiLosses`/
+  `jodiDraws`/`jodiPoints` on the account (`GARAM_CONFIG.jodiPoints`: win 10 /
+  draw 5 / loss 2 — intentionally a different scale from Connect4's 3/1/0,
+  since Jodi matches run longer), wired into `/leaderboard`
+  (`GlobalLeaderboardClient`'s "Jodi" tab) and the profile popup. Verified
+  live: a full 24-pair match played end-to-end between two real browser
+  pages via forged session cookies (ending correctly at a 24-pair total
+  score, a declared winner, every card revealed); a solo match against the
+  computer opponent running to completion on its own; rematch creating a
+  fresh game with the starter alternated; an out-of-turn flip rejected
+  (409 `not_your_turn`); two simultaneous identical flips resolving to
+  exactly one success (no double-flip from a fast double tap); and the raw
+  `GET /api/jodi/[gameId]` response confirmed to carry no non-null board
+  entries before any card is flipped (the fairness guarantee, checked at the
+  wire level, not just in the UI).
+
 ## Stack
 - Next.js App Router, TypeScript strict, Tailwind, deployed on Vercel (frontend AND backend: API routes / Server Actions).
 - MongoDB Atlas (not Postgres/Supabase — changed by explicit user decision). No RLS; all access control is enforced in server code only. Connection string lives in `.env.local`, never in the browser or in git.
@@ -141,6 +240,10 @@ First goal: a 7-day test with ~15 friends.
 - Never push or deploy without asking first.
 
 ## Phases
+These are GARAM's own original build phases — all done, the site has long
+since moved past them into ongoing feature work (Connect4, accounts, and now
+Jodi, which has its own J1–J6 phase list above rather than being renumbered
+into this list).
 1. **Rules engine + DB functions** (this phase) — done: config, types, pure rules functions, atomic Mongo actions + fake-store race tests, Zod validation, Vitest suite (races, link previews, expiry, midnight, quiet hours, melts, shields, practice hold).
 2. Take / hold / let-go / pass — working end-to-end between two phones.
 3. Group home, streak, leaderboard, trail, how-to-play.

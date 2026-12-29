@@ -23,6 +23,11 @@ export interface UserDoc {
   c4Losses: number;
   c4Draws: number;
   c4Points: number;
+  /** Jodi results against another real player only -- bot matches never credit these (see creditJodiResult). */
+  jodiWins: number;
+  jodiLosses: number;
+  jodiDraws: number;
+  jodiPoints: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -146,6 +151,77 @@ export interface C4GameDoc {
   /** The 4 (or more) connected cells that won the game. Null until status is "won". */
   winningLine: Array<{ row: number; col: number }> | null;
   /** Optimistic-concurrency guard: a move only applies if this matches, same spirit as every other atomic transition in this app. */
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type JodiStatus = "waiting" | "active" | "won" | "draw" | "abandoned";
+export type JodiBotDifficulty = "easy" | "medium" | "hard";
+export type JodiFlipOutcome = "opened_first" | "opened_second_match" | "opened_second_mismatch";
+
+/** One entry per flip, in order -- the source of truth for "replay every missed flip" on return. */
+export interface JodiFlipLogEntry {
+  index: number;
+  slot: 1 | 2;
+  outcome: JodiFlipOutcome;
+  at: Date;
+}
+
+/**
+ * What the bot opponent has personally witnessed get flipped (by either
+ * side), capped at `capacity` entries (oldest dropped first) -- the
+ * difficulty knob. The bot may only ever use cards it has actually seen
+ * here, never the real `board`.
+ */
+export interface JodiBotMemory {
+  known: Record<number, string>;
+  /** Insertion order of `known`'s keys, so the oldest memory can be dropped once `capacity` is exceeded. */
+  order: number[];
+  capacity: number;
+}
+
+export interface JodiPlayerSlot {
+  userId: string;
+  nickname: string;
+  /** Case-insensitive match key for `nickname` (see rules/nickname.ts), so two players in one game can't share a name. */
+  nicknameKey: string;
+  lastSeenAt: Date | null;
+  disconnectedSince: Date | null;
+  isBot: boolean;
+  /** How many `flipLog` entries this player has already been shown -- gates further moves until they've replayed what they missed. */
+  seenFlipCount: number;
+}
+
+export interface JodiGameDoc {
+  _id: string;
+  areaKey: string;
+  area: string;
+  status: JodiStatus;
+  vsComputer: boolean;
+  botDifficulty: JodiBotDifficulty | null;
+  botMemory: JodiBotMemory | null;
+  /** 48 symbol ids, two of each -- server-only secret, never sent whole to a client (see getJodiView's fairness-safe board). */
+  board: string[];
+  revealed: boolean[];
+  revealedBy: Array<1 | 2 | null>;
+  /** Indices currently face-up this turn but not yet resolved (0, 1, or 2 entries). */
+  open: number[];
+  /** When a pending mismatch auto-resolves (flips back + passes the turn); null when nothing is pending. */
+  pendingMismatchAt: Date | null;
+  /** [slot1 score, slot2 score]. */
+  scores: [number, number];
+  turnSlot: 1 | 2;
+  pairsFound: number;
+  winnerSlot: 1 | 2 | null;
+  /** Index 0 is slot 1, index 1 is slot 2. */
+  players: JodiPlayerSlot[];
+  /** Who started this match (random for a fresh match); the next rematch is started by the other slot. */
+  startedBySlot: 1 | 2;
+  /** When the current turn began -- drives the 24h stuck-turn forfeit rule (human-vs-human only). */
+  turnStartedAt: Date;
+  flipLog: JodiFlipLogEntry[];
+  /** Optimistic-concurrency guard, same pattern as C4GameDoc.version. */
   version: number;
   createdAt: Date;
   updatedAt: Date;

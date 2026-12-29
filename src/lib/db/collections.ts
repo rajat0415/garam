@@ -1,6 +1,16 @@
 import type { Collection } from "mongodb";
 import { getDb } from "./client";
-import type { C4GameDoc, CoreDoc, GroupDoc, HoldDoc, PassLinkDoc, PlayerDoc, StreakDayDoc, UserDoc } from "@/types/domain";
+import type {
+  C4GameDoc,
+  CoreDoc,
+  GroupDoc,
+  HoldDoc,
+  JodiGameDoc,
+  PassLinkDoc,
+  PlayerDoc,
+  StreakDayDoc,
+  UserDoc,
+} from "@/types/domain";
 
 let indexesEnsured = false;
 
@@ -29,6 +39,8 @@ async function ensureIndexes(): Promise<void> {
     db.collection<StreakDayDoc>("streakDays").createIndex({ groupId: 1, dayNumber: -1 }),
     db.collection<C4GameDoc>("c4Games").createIndex({ areaKey: 1, status: 1 }),
     db.collection<C4GameDoc>("c4Games").createIndex({ areaKey: 1, "players.userId": 1, status: 1 }),
+    db.collection<JodiGameDoc>("jodiGames").createIndex({ areaKey: 1, status: 1 }),
+    db.collection<JodiGameDoc>("jodiGames").createIndex({ areaKey: 1, "players.userId": 1, status: 1 }),
   ]);
   indexesEnsured = true;
 }
@@ -79,4 +91,10 @@ export async function c4GamesCol(): Promise<Collection<C4GameDoc>> {
   await ensureIndexes();
   const db = await getDb();
   return db.collection<C4GameDoc>("c4Games");
+}
+
+export async function jodiGamesCol(): Promise<Collection<JodiGameDoc>> {
+  await ensureIndexes();
+  const db = await getDb();
+  return db.collection<JodiGameDoc>("jodiGames");
 }

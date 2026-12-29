@@ -11,6 +11,7 @@ export interface GlobalLeaderboard {
   overall: LeaderboardRow[];
   garam: LeaderboardRow[];
   connect4: LeaderboardRow[];
+  jodi: LeaderboardRow[];
 }
 
 const LIMIT = 20;
@@ -24,11 +25,11 @@ export async function buildGlobalLeaderboard(): Promise<GlobalLeaderboard> {
   const users = await usersCol();
   const onboarded: Filter<UserDoc> = { nicknameKey: { $ne: null } };
 
-  const [overall, garam, connect4] = await Promise.all([
+  const [overall, garam, connect4, jodi] = await Promise.all([
     users
       .aggregate<{ nickname: string; points: number }>([
         { $match: onboarded },
-        { $addFields: { points: { $add: ["$garamPoints", "$c4Points"] } } },
+        { $addFields: { points: { $add: ["$garamPoints", "$c4Points", "$jodiPoints"] } } },
         { $sort: { points: -1 } },
         { $limit: LIMIT },
         { $project: { _id: 0, nickname: 1, points: 1 } },
@@ -40,11 +41,15 @@ export async function buildGlobalLeaderboard(): Promise<GlobalLeaderboard> {
     users
       .find(onboarded, { sort: { c4Points: -1 }, limit: LIMIT, projection: { _id: 0, nickname: 1, c4Points: 1 } })
       .toArray() as unknown as Promise<Array<{ nickname: string; c4Points: number }>>,
+    users
+      .find(onboarded, { sort: { jodiPoints: -1 }, limit: LIMIT, projection: { _id: 0, nickname: 1, jodiPoints: 1 } })
+      .toArray() as unknown as Promise<Array<{ nickname: string; jodiPoints: number }>>,
   ]);
 
   return {
     overall: overall.map((u) => ({ nickname: u.nickname, points: u.points })),
     garam: garam.map((u) => ({ nickname: u.nickname, points: u.garamPoints })),
     connect4: connect4.map((u) => ({ nickname: u.nickname, points: u.c4Points })),
+    jodi: jodi.map((u) => ({ nickname: u.nickname, points: u.jodiPoints })),
   };
 }

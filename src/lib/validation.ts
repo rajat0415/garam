@@ -64,3 +64,13 @@ export const leaveGroupSchema = z.object({
 export const c4MoveSchema = z.object({
   col: z.number().int().min(0).max(6),
 });
+
+export const jodiEnterSchema = z.object({
+  area: areaSchema,
+  vsComputer: z.boolean().optional(),
+  botDifficulty: z.enum(["easy", "medium", "hard"]).optional(),
+});
+
+export const jodiFlipSchema = z.object({
+  index: z.number().int().min(0).max(47),
+});

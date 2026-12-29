@@ -96,6 +96,32 @@ export const GARAM_CONFIG = {
     draw: 1,
     loss: 0,
   },
+
+  // Jodi (memory match): how long a wrong pair stays face-up before it's
+  // auto-flipped back and the turn passes (lazy, same no-cron pattern as
+  // everything else -- see resolveJodiMismatch).
+  jodiMismatchDelayMs: 1200,
+
+  // Jodi's own abandonment rule: a turn stuck this long forfeits the match to
+  // the other player, but only once at least minPairsForForfeit pairs have
+  // been found -- otherwise the match is void. Separate from Connect4's much
+  // shorter online/offline presence timeout.
+  jodiTurnTimeout: {
+    timeoutMs: 24 * 60 * 60 * 1000,
+    minPairsForForfeit: 5,
+  },
+
+  // Jodi lifetime scoring -- separate scale from Connect4's, since Jodi
+  // matches are longer and the spec calls for a bigger win/draw/loss spread.
+  jodiPoints: {
+    win: 10,
+    draw: 5,
+    loss: 2,
+  },
+
+  // Jodi live-play polling cadence (push via Supabase Realtime was
+  // considered and explicitly deferred -- polling only, by user decision).
+  jodiPollMs: 2000,
 } as const;
 
 export type GaramConfig = typeof GARAM_CONFIG;

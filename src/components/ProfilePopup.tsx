@@ -11,6 +11,10 @@ export interface PublicProfile {
   c4Losses: number;
   c4Draws: number;
   c4Points: number;
+  jodiWins: number;
+  jodiLosses: number;
+  jodiDraws: number;
+  jodiPoints: number;
   overallPoints: number;
 }
 
@@ -123,6 +127,8 @@ export default function ProfilePopup({
           <Stat label="GARAM points" value={profile.garamPoints} />
           <Stat label="Connect 4 points" value={profile.c4Points} />
           <Stat label="Connect 4 record" value={`${profile.c4Wins}-${profile.c4Losses}-${profile.c4Draws}`} />
+          <Stat label="Jodi points" value={profile.jodiPoints} />
+          <Stat label="Jodi record" value={`${profile.jodiWins}-${profile.jodiLosses}-${profile.jodiDraws}`} />
         </div>
 
         <div className="mt-5 pt-4 border-t border-white/10">

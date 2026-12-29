@@ -8,7 +8,8 @@ import { loadArea } from "@/lib/client/identity";
 import LogoutButton from "@/components/LogoutButton";
 import ProfilePopup, { type PublicProfile } from "@/components/ProfilePopup";
 
-type GameKey = "garam" | "connect4";
+type GameKey = "garam" | "connect4" | "jodi" | "jodi-bot";
+type JodiBotDifficulty = "easy" | "medium" | "hard";
 
 interface MeResponse {
   signedIn: boolean;
@@ -76,6 +77,23 @@ export default function GamesClient() {
     }
   }
 
+  async function enterJodi(vsComputer?: JodiBotDifficulty) {
+    if (!area) return;
+    setEntering(vsComputer ? "jodi-bot" : "jodi");
+    setError(null);
+    try {
+      const result = await postJson<{ gameId: string }>("/api/jodi/enter", {
+        area,
+        vsComputer: Boolean(vsComputer),
+        botDifficulty: vsComputer,
+      });
+      router.push(`/jodi/${result.gameId}`);
+    } catch (err) {
+      setError(friendlyError(err instanceof Error ? err.message : "", "Couldn't join Jodi"));
+      setEntering(null);
+    }
+  }
+
   if (!loaded || !area || !profile) return null;
 
   return (
@@ -120,6 +138,28 @@ export default function GamesClient() {
           <div className="text-white/50 text-sm mt-1">1-on-1 against another player near you. Four in a row wins.</div>
           {entering === "connect4" && <div className="text-orange-500 text-xs mt-2">Matching you up…</div>}
         </button>
+
+        <div className="bg-white/5 border border-white/10 rounded-2xl px-5 py-5">
+          <button onClick={() => enterJodi()} disabled={entering !== null} className="text-left w-full disabled:opacity-50">
+            <div className="text-xl font-bold">Jodi</div>
+            <div className="text-white/50 text-sm mt-1">1-on-1 memory match. Find all 24 pairs — most matches wins.</div>
+            {entering === "jodi" && <div className="text-orange-500 text-xs mt-2">Matching you up…</div>}
+          </button>
+          <div className="flex items-center gap-2 mt-3 pt-3 border-t border-white/10">
+            <span className="text-white/40 text-xs">Or play the computer:</span>
+            {(["easy", "medium", "hard"] as const).map((level) => (
+              <button
+                key={level}
+                onClick={() => enterJodi(level)}
+                disabled={entering !== null}
+                className="bg-white/10 hover:bg-white/15 rounded-full px-3 py-1 text-xs capitalize disabled:opacity-50"
+              >
+                {level}
+              </button>
+            ))}
+          </div>
+          {entering === "jodi-bot" && <div className="text-orange-500 text-xs mt-2">Setting up the board…</div>}
+        </div>
       </div>
 
       <Link href="/leaderboard" className="text-white/40 text-xs underline">

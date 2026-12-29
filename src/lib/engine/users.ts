@@ -3,6 +3,7 @@ import { newId } from "@/lib/auth/ids";
 import { normalizeNicknameKey } from "@/lib/rules/nickname";
 import { leaveGroupAndDeleteData } from "@/lib/engine/groups";
 import { removeUserFromC4Games } from "@/lib/engine/connect4";
+import { removeUserFromJodiGames } from "@/lib/engine/jodi";
 import type { UserDoc } from "@/types/domain";
 
 /** First Google sign-in creates the account; every later one just refreshes the email. */
@@ -23,6 +24,10 @@ export async function findOrCreateUserByGoogle(opts: { googleSub: string; email:
         c4Losses: 0,
         c4Draws: 0,
         c4Points: 0,
+        jodiWins: 0,
+        jodiLosses: 0,
+        jodiDraws: 0,
+        jodiPoints: 0,
         createdAt: now,
       },
     },
@@ -57,6 +62,10 @@ export interface PublicProfile {
   c4Losses: number;
   c4Draws: number;
   c4Points: number;
+  jodiWins: number;
+  jodiLosses: number;
+  jodiDraws: number;
+  jodiPoints: number;
   overallPoints: number;
 }
 
@@ -72,7 +81,11 @@ export async function getPublicProfile(userId: string): Promise<PublicProfile | 
     c4Losses: user.c4Losses,
     c4Draws: user.c4Draws,
     c4Points: user.c4Points,
-    overallPoints: user.garamPoints + user.c4Points,
+    jodiWins: user.jodiWins,
+    jodiLosses: user.jodiLosses,
+    jodiDraws: user.jodiDraws,
+    jodiPoints: user.jodiPoints,
+    overallPoints: user.garamPoints + user.c4Points + user.jodiPoints,
   };
 }
 
@@ -91,6 +104,7 @@ export async function deleteAccount(userId: string): Promise<void> {
   }
 
   await removeUserFromC4Games(userId);
+  await removeUserFromJodiGames(userId);
 
   const users = await usersCol();
   await users.deleteOne({ _id: userId });

@@ -5,12 +5,13 @@ import Link from "next/link";
 import { getJson } from "@/lib/client/api";
 import type { GlobalLeaderboard, LeaderboardRow } from "@/lib/engine/globalLeaderboard";
 
-type Tab = "overall" | "garam" | "connect4";
+type Tab = "overall" | "garam" | "connect4" | "jodi";
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: "overall", label: "Overall" },
   { key: "garam", label: "GARAM" },
   { key: "connect4", label: "Connect 4" },
+  { key: "jodi", label: "Jodi" },
 ];
 
 export default function GlobalLeaderboardClient() {
