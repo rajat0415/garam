@@ -7,7 +7,10 @@ function requiredEnv(name: string): string {
 }
 
 function redirectUri(): string {
-  return `${requiredEnv("NEXT_PUBLIC_BASE_URL")}/api/auth/google/callback`;
+  const base = requiredEnv("NEXT_PUBLIC_BASE_URL");
+  // TEMPORARY debug log -- remove once the redirect_uri mismatch is confirmed fixed.
+  console.log(`[redirectUri] NEXT_PUBLIC_BASE_URL=${base}`);
+  return `${base}/api/auth/google/callback`;
 }
 
 function client(): OAuth2Client {
