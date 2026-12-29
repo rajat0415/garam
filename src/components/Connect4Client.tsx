@@ -4,17 +4,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getJson, postJson } from "@/lib/client/api";
 import { loadArea } from "@/lib/client/identity";
+import { useLiveSignal } from "@/lib/client/useLiveSignal";
 import type { C4View } from "@/lib/engine/connect4";
 import type { C4Cell } from "@/types/domain";
 
-// Lower than Jodi/GARAM's poll intervals on purpose: Connect4's own move only
-// renders instantly for the mover (optimistic render below); the opponent
-// only sees it on their next poll tick, which averages POLL_MS/2 and caps at
-// POLL_MS -- so this interval directly is the felt "how late does the other
-// player's screen update" delay. 400ms was safe to drop to (vs. the earlier
-// 1000ms) once touchPresence's heartbeat write was throttled separately, so
-// the extra polls are cheap reads, not extra write-concern round trips.
-const POLL_MS = 400;
+// Now a fallback only -- the opponent's move reaches this page instantly via
+// the WebSocket push in useLiveSignal (see server.ts's Change Stream watcher),
+// which calls poll() the moment Mongo actually changes. This interval is just
+// a backstop for a missed/dropped socket message (or local `next dev`, which
+// has no custom server/socket at all), so it's safe to keep relaxed.
+const POLL_MS = 3000;
 
 export default function Connect4Client({ gameId }: { gameId: string }) {
   const router = useRouter();
@@ -40,6 +39,8 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
     const id = setInterval(poll, POLL_MS);
     return () => clearInterval(id);
   }, [poll]);
+
+  useLiveSignal(`c4:${gameId}`, poll);
 
   const displayBoard = useMemo(() => {
     if (!view) return null;

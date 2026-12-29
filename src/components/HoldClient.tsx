@@ -6,6 +6,7 @@ import { getJson, postJson } from "@/lib/client/api";
 import { pointsForHold } from "@/lib/rules/points";
 import { GARAM_CONFIG } from "@/lib/config";
 import { useGaramSound } from "@/lib/client/useGaramSound";
+import { useLiveSignal } from "@/lib/client/useLiveSignal";
 import CoreCanvas from "@/components/CoreCanvas";
 import type { GroupView } from "@/lib/engine/view";
 
@@ -45,6 +46,8 @@ export default function HoldClient({ groupId }: { groupId: string }) {
     const id = setInterval(poll, GARAM_CONFIG.pollMs);
     return () => clearInterval(id);
   }, [poll]);
+
+  useLiveSignal(`garam:${groupId}`, poll);
 
   useEffect(() => {
     if (!view?.core.heldAt) return;

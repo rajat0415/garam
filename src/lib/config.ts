@@ -78,8 +78,11 @@ export const GARAM_CONFIG = {
     weekResetWeekday: 1, // Monday
   },
 
-  // Polling cadence while held (client -> server)
-  pollMs: 1000,
+  // Polling cadence while held (client -> server). A fallback only -- a melt
+  // or pass reaches the hold screen instantly via the WebSocket push in
+  // useLiveSignal (server.ts's Change Stream watcher), so this is just a
+  // backstop for a missed/dropped socket message, not the primary sync path.
+  pollMs: 3000,
 
   // Connect 4 presence: a player's view-poll/move doubles as a heartbeat, so
   // going longer than onlineTimeoutMs without one counts as offline; staying

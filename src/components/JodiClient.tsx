@@ -4,10 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getJson, postJson } from "@/lib/client/api";
 import { loadArea } from "@/lib/client/identity";
+import { useLiveSignal } from "@/lib/client/useLiveSignal";
 import type { JodiReplayEntry, JodiView } from "@/lib/engine/jodi";
 import { JODI_LABELS, JodiIcon } from "@/components/jodi/JodiIcons";
 
-const POLL_MS = 2000;
+// A fallback only -- the opponent's flip reaches this page instantly via the
+// WebSocket push in useLiveSignal (server.ts's Change Stream watcher calls
+// poll() the moment Mongo actually changes), so this is just a backstop.
+const POLL_MS = 3000;
 const CARD_COUNT = 48;
 
 export default function JodiClient({ gameId }: { gameId: string }) {
@@ -78,6 +82,8 @@ export default function JodiClient({ gameId }: { gameId: string }) {
     const id = setInterval(poll, POLL_MS);
     return () => clearInterval(id);
   }, [poll]);
+
+  useLiveSignal(`jodi:${gameId}`, poll);
 
   // Detect newly-matched pairs between polls, for the glow pulse + chime.
   useEffect(() => {

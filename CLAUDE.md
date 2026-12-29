@@ -247,10 +247,46 @@ already uses, and the polling fallback the spec itself calls for anyway.
   wire level, not just in the UI).
 
 ## Stack
-- Next.js App Router, TypeScript strict, Tailwind, deployed on Vercel (frontend AND backend: API routes / Server Actions).
+- Next.js App Router, TypeScript strict, Tailwind, deployed on **Render** as a single always-on Node process (not
+  Vercel serverless functions anymore — changed by explicit user decision, to fix real move-sync latency; see "Live
+  push" below) via a custom server (`server.ts`), which also hosts the WebSocket push layer. `npm run start` runs
+  `tsx server.ts` (with `NODE_ENV=production` set explicitly — `tsx` doesn't set it the way the `next start` CLI
+  does); `npm run dev` still uses plain `next dev`, unaffected.
 - MongoDB Atlas (not Postgres/Supabase — changed by explicit user decision). No RLS; all access control is enforced in server code only. Connection string lives in `.env.local`, never in the browser or in git.
 - Zod for input validation, Vitest for rules-engine tests, Playwright for a full pass-chain E2E test.
 - All tunable numbers live in `src/lib/config.ts` (`GARAM_CONFIG`).
+
+## Live push (WebSocket, replaces "wait for the next poll")
+Every game page (Connect4, Jodi, GARAM's hold screen) used to rely purely on polling, which meant an opponent's move
+only appeared on your screen on your *next poll tick* — up to the full poll interval late. Diagnosed live this
+session (two real browser pages, forged cookies) down to the actual root cause, then fixed properly instead of just
+shortening the interval further:
+- **`server.ts`** (a custom server, replacing `next start`) opens one **MongoDB Change Stream per collection**
+  (`c4Games`, `jodiGames`, `cores`, `players`, `holds`, `passLinks` — collection-level, not a single db-level
+  `watch()`, since that's the most broadly supported form on Atlas shared/free tiers) and keeps a `Map<room,
+  Set<WebSocket>>` of subscribers. Each change event maps to a room key (`c4:<gameId>`, `jodi:<gameId>`, or
+  `garam:<groupId>` — see `roomForChange()`) and broadcasts a bare `"update"` message to every socket in that room.
+- **The socket is a pure wake-up signal, never a data channel.** `src/lib/client/useLiveSignal.ts` opens
+  `wss://<host>/ws?room=<key>` and calls the component's *existing* `poll()` function on any message — zero changes
+  to move validation, fairness logic, or view-building anywhere; the risk surface was limited to "how does the
+  client learn to re-fetch," not "how is game state computed."
+- **Polling never went away — it's now a fallback only**, relaxed back up (Connect4/Jodi: 3000ms, GARAM:
+  `GARAM_CONFIG.pollMs` 3000ms) since it's just a backstop for a missed/dropped socket message (or local `next dev`,
+  which has no custom server/socket at all — the hook simply never connects there, and the fallback poll covers it
+  untouched). Verified live: blocking the WebSocket outright (`page.routeWebSocket` in a throwaway Playwright script)
+  still resolved correctly via the fallback poll, landing right in the expected window.
+- A real gotcha hit along the way: `src/lib/db/client.ts` used to read `process.env.MONGODB_URI`/`MONGODB_DB_NAME` at
+  **module top-level**. Under the custom server, that line (via ESM import evaluation order) ran *before*
+  `server.ts`'s own `loadEnvConfig()` call had a chance to populate `process.env` — the programmatic `next()` API,
+  unlike the `next start` CLI it replaces, does not load `.env.local` on its own. Fixed by reading both inside the
+  function body instead (lazy), which removes the import-order hazard regardless of which entry point loads the
+  module first.
+- Verified live end-to-end (forged-cookie Playwright, same methodology as every other verification in this project):
+  a real move reached the opponent's board in ~1.1s including the full round trip (move validation + write, change
+  stream delivery, client fetch + render) — confirmed via an actual captured WebSocket frame, not just timing
+  inference. An isolated Change Stream timing check (direct inserts, no HTTP in the loop) measured ~70-80ms
+  steady-state delivery, confirming the mechanism itself is fast; the Connect4-specific number above is slower
+  because it includes real move-validation and DB-write round trips on top.
 
 ## Rules (source of truth — do not drift from these without asking)
 
