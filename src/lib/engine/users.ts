@@ -4,6 +4,7 @@ import { normalizeNicknameKey } from "@/lib/rules/nickname";
 import { leaveGroupAndDeleteData } from "@/lib/engine/groups";
 import { removeUserFromC4Games } from "@/lib/engine/connect4";
 import { removeUserFromJodiGames } from "@/lib/engine/jodi";
+import { GARAM_CONFIG } from "@/lib/config";
 import type { UserDoc } from "@/types/domain";
 
 /** First Google sign-in creates the account; every later one just refreshes the email. */
@@ -28,12 +29,26 @@ export async function findOrCreateUserByGoogle(opts: { googleSub: string; email:
         jodiLosses: 0,
         jodiDraws: 0,
         jodiPoints: 0,
+        lastActiveAt: now,
         createdAt: now,
       },
     },
     { upsert: true, returnDocument: "after" },
   );
   return user!;
+}
+
+/** Bumps lastActiveAt -- called on every /api/me poll, which drives the platform "N online" count. */
+export async function touchPresence(userId: string): Promise<void> {
+  const users = await usersCol();
+  await users.updateOne({ _id: userId }, { $set: { lastActiveAt: new Date() } });
+}
+
+/** Accounts active within the last onlineTimeoutMs, across the whole platform (every game, every area). */
+export async function countOnlineUsers(): Promise<number> {
+  const users = await usersCol();
+  const since = new Date(Date.now() - GARAM_CONFIG.platformPresence.onlineTimeoutMs);
+  return users.countDocuments({ lastActiveAt: { $gte: since } });
 }
 
 export type SetNicknameResult = { ok: true } | { ok: false; reason: "nickname_taken" };
@@ -55,18 +70,9 @@ function isDuplicateKeyError(err: unknown): boolean {
   return typeof err === "object" && err !== null && "code" in err && (err as { code?: number }).code === 11000;
 }
 
+/** Just the nickname -- the profile popup shows nothing else (lifetime points/records live on /leaderboard instead). */
 export interface PublicProfile {
   nickname: string;
-  garamPoints: number;
-  c4Wins: number;
-  c4Losses: number;
-  c4Draws: number;
-  c4Points: number;
-  jodiWins: number;
-  jodiLosses: number;
-  jodiDraws: number;
-  jodiPoints: number;
-  overallPoints: number;
 }
 
 /** Null if the account exists but hasn't finished the one-time nickname step yet. */
@@ -74,19 +80,7 @@ export async function getPublicProfile(userId: string): Promise<PublicProfile | 
   const users = await usersCol();
   const user = await users.findOne({ _id: userId });
   if (!user || !user.nickname) return null;
-  return {
-    nickname: user.nickname,
-    garamPoints: user.garamPoints,
-    c4Wins: user.c4Wins,
-    c4Losses: user.c4Losses,
-    c4Draws: user.c4Draws,
-    c4Points: user.c4Points,
-    jodiWins: user.jodiWins,
-    jodiLosses: user.jodiLosses,
-    jodiDraws: user.jodiDraws,
-    jodiPoints: user.jodiPoints,
-    overallPoints: user.garamPoints + user.c4Points + user.jodiPoints,
-  };
+  return { nickname: user.nickname };
 }
 
 /**

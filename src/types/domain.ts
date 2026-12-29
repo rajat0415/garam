@@ -28,6 +28,8 @@ export interface UserDoc {
   jodiLosses: number;
   jodiDraws: number;
   jodiPoints: number;
+  /** Bumped by touchPresence() on every /api/me call -- drives the platform-wide "N online" count. */
+  lastActiveAt: Date;
   createdAt: Date;
   updatedAt: Date;
 }

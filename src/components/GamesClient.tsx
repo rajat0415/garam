@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { getJson, postJson } from "@/lib/client/api";
 import { loadArea } from "@/lib/client/identity";
+import { GARAM_CONFIG } from "@/lib/config";
 import LogoutButton from "@/components/LogoutButton";
 import ProfilePopup, { type PublicProfile } from "@/components/ProfilePopup";
 
@@ -32,6 +33,7 @@ export default function GamesClient() {
   const [loaded, setLoaded] = useState(false);
   const [entering, setEntering] = useState<GameKey | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [onlineCount, setOnlineCount] = useState<number | null>(null);
 
   useEffect(() => {
     if (!area) {
@@ -50,6 +52,25 @@ export default function GamesClient() {
       })
       .catch(() => router.replace("/"));
   }, [router, area]);
+
+  useEffect(() => {
+    if (!loaded) return;
+
+    let cancelled = false;
+    function poll() {
+      getJson<{ online: number }>("/api/presence")
+        .then((res) => {
+          if (!cancelled) setOnlineCount(res.online);
+        })
+        .catch(() => {});
+    }
+    poll();
+    const id = setInterval(poll, GARAM_CONFIG.platformPresence.pollMs);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [loaded]);
 
   async function enterGaram() {
     if (!area) return;
@@ -111,8 +132,16 @@ export default function GamesClient() {
 
       <div className="text-center">
         <h1 className="text-3xl font-bold">Pick a game</h1>
-        <p className="text-white/50 mt-1 text-sm">
-          {profile.nickname} · {area}
+        <p className="text-white/50 mt-1 text-sm flex items-center justify-center gap-2">
+          <span>
+            {profile.nickname} · {area}
+          </span>
+          {onlineCount !== null && (
+            <span className="inline-flex items-center gap-1.5 text-emerald-400/80">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              {onlineCount} online
+            </span>
+          )}
         </p>
       </div>
 

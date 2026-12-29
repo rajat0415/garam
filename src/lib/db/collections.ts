@@ -29,6 +29,7 @@ async function ensureIndexes(): Promise<void> {
       { nicknameKey: 1 },
       { unique: true, partialFilterExpression: { nicknameKey: { $type: "string" } } },
     ),
+    db.collection<UserDoc>("users").createIndex({ lastActiveAt: -1 }),
     db.collection<GroupDoc>("groups").createIndex({ inviteCode: 1 }, { unique: true }),
     db.collection<GroupDoc>("groups").createIndex({ areaKey: 1 }, { unique: true }),
     db.collection<PlayerDoc>("players").createIndex({ groupId: 1 }),

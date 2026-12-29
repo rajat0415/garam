@@ -43,12 +43,21 @@ First goal: a 7-day test with ~15 friends.
 - `/games` (`GamesClient.tsx`) reads the cached area and `/api/me`'s profile,
   offers each game as a card (POSTs just `{area}` to that game's "enter"
   endpoint — nickname comes from the account server-side), and has a profile
-  icon next to `LogoutButton` that opens `ProfilePopup` (nickname + inline
-  rename + earned points/stats). `LogoutButton` clears the cached area and
-  calls `/api/logout` (`clearUserCookie`), then does a hard
-  `window.location.href` navigation (not `router.push`) to dodge a Router Cache
-  bug where a soft nav reactivates the stale, already-mounted `/` page instead
-  of remounting it fresh.
+  icon next to `LogoutButton` that opens `ProfilePopup` (by explicit user
+  decision, now just nickname + inline rename + delete account — no
+  points/stats shown there anymore; those still live on `/leaderboard`).
+  `LogoutButton` clears the cached area and calls `/api/logout`
+  (`clearUserCookie`), then does a hard `window.location.href` navigation (not
+  `router.push`) to dodge a Router Cache bug where a soft nav reactivates the
+  stale, already-mounted `/` page instead of remounting it fresh.
+- A platform-wide "N online" count sits next to the nickname/area line on
+  `/games` — every account (not scoped to one area or one game) whose
+  `UserDoc.lastActiveAt` is within `GARAM_CONFIG.platformPresence.onlineTimeoutMs`
+  (30s) counts as online. `touchPresence` (`src/lib/engine/users.ts`) bumps
+  `lastActiveAt` on every `/api/me` and `/api/presence` call; `GamesClient.tsx`
+  polls `/api/presence` every `platformPresence.pollMs` (15s, a poll doubling
+  as the heartbeat) once signed-in, same spirit as every other presence/poll
+  pattern in this app, just platform-wide rather than per-game.
 - A global leaderboard (`src/lib/engine/globalLeaderboard.ts`, `/api/leaderboard`,
   `/leaderboard` page, `GlobalLeaderboardClient.tsx`) ranks accounts by GARAM
   points, Connect 4 points, and the two combined — read fresh from `users` every

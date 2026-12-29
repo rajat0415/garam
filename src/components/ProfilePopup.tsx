@@ -6,19 +6,9 @@ import { clearArea } from "@/lib/client/identity";
 
 export interface PublicProfile {
   nickname: string;
-  garamPoints: number;
-  c4Wins: number;
-  c4Losses: number;
-  c4Draws: number;
-  c4Points: number;
-  jodiWins: number;
-  jodiLosses: number;
-  jodiDraws: number;
-  jodiPoints: number;
-  overallPoints: number;
 }
 
-/** Small popup window (not a page): shows earned points, lets a player rename. */
+/** Small popup window (not a page): nickname + rename + delete account. Lifetime points/records live on /leaderboard instead. */
 export default function ProfilePopup({
   profile,
   onClose,
@@ -122,15 +112,6 @@ export default function ProfilePopup({
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3 text-sm">
-          <Stat label="Overall points" value={profile.overallPoints} highlight />
-          <Stat label="GARAM points" value={profile.garamPoints} />
-          <Stat label="Connect 4 points" value={profile.c4Points} />
-          <Stat label="Connect 4 record" value={`${profile.c4Wins}-${profile.c4Losses}-${profile.c4Draws}`} />
-          <Stat label="Jodi points" value={profile.jodiPoints} />
-          <Stat label="Jodi record" value={`${profile.jodiWins}-${profile.jodiLosses}-${profile.jodiDraws}`} />
-        </div>
-
         <div className="mt-5 pt-4 border-t border-white/10">
           {!confirmingDelete ? (
             <button onClick={() => setConfirmingDelete(true)} className="text-red-400/70 text-xs underline">
@@ -162,15 +143,6 @@ export default function ProfilePopup({
           )}
         </div>
       </div>
-    </div>
-  );
-}
-
-function Stat({ label, value, highlight }: { label: string; value: string | number; highlight?: boolean }) {
-  return (
-    <div className="bg-white/5 rounded-xl px-3 py-3">
-      <div className="text-white/40 text-xs">{label}</div>
-      <div className={highlight ? "text-orange-400 text-xl font-bold mt-1" : "text-lg font-bold mt-1"}>{value}</div>
     </div>
   );
 }

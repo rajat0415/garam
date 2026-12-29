@@ -122,6 +122,14 @@ export const GARAM_CONFIG = {
   // Jodi live-play polling cadence (push via Supabase Realtime was
   // considered and explicitly deferred -- polling only, by user decision).
   jodiPollMs: 2000,
+
+  // Platform-wide "N online" count on /games: any account whose lastActiveAt
+  // is within onlineTimeoutMs counts as online, across every game/area --
+  // not scoped to one area or one game, unlike Connect4/Jodi's own presence.
+  platformPresence: {
+    onlineTimeoutMs: 30 * 1000,
+    pollMs: 15 * 1000,
+  },
 } as const;
 
 export type GaramConfig = typeof GARAM_CONFIG;
