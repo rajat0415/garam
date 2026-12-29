@@ -25,8 +25,11 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
   const [optimisticMove, setOptimisticMove] = useState<{ row: number; col: number } | null>(null);
 
   const poll = useCallback(async () => {
+    // TEMPORARY timing instrumentation -- remove once the move-latency cause is confirmed.
+    const t0 = performance.now();
     try {
       const res = await getJson<{ view: C4View }>(`/api/connect4/${gameId}`);
+      console.log(`[poll] fetch took ${Math.round(performance.now() - t0)}ms`);
       setView(res.view);
     } catch {
       // transient network hiccup; next poll will retry
@@ -65,8 +68,11 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
     setMoving(true);
     setError(null);
     setOptimisticMove({ row: dropRow, col });
+    // TEMPORARY timing instrumentation -- remove once the move-latency cause is confirmed.
+    const t0 = performance.now();
     try {
       await postJson(`/api/connect4/${gameId}/move`, { col });
+      console.log(`[handleDrop] move POST took ${Math.round(performance.now() - t0)}ms`);
       await poll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't make that move");

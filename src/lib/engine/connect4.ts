@@ -281,11 +281,15 @@ export type C4MoveResult =
   | { ok: false; reason: "not_found" | "not_a_player" | "not_active" | "not_your_turn" | "column_full" | "conflict" };
 
 export async function applyC4Move(opts: { gameId: string; userId: string; col: number }): Promise<C4MoveResult> {
+  // TEMPORARY timing instrumentation -- remove once the move-latency cause is confirmed.
+  const t0 = Date.now();
   const games = await c4GamesCol();
   const now = new Date();
   await touchPresence(opts.gameId, opts.userId, now);
+  const t1 = Date.now();
 
   const game = await resolvePresence(opts.gameId, now);
+  const t2 = Date.now();
   if (!game) return { ok: false, reason: "not_found" };
 
   const slotIndex = game.players.findIndex((p) => p.userId === opts.userId);
@@ -317,6 +321,10 @@ export async function applyC4Move(opts: { gameId: string; userId: string; col: n
       },
     },
     { returnDocument: "after" },
+  );
+  const t3 = Date.now();
+  console.log(
+    `[applyC4Move timing] touchPresence=${t1 - t0}ms resolvePresence=${t2 - t1}ms findOneAndUpdate=${t3 - t2}ms total=${t3 - t0}ms`,
   );
   if (!updated) return { ok: false, reason: "conflict" };
 
