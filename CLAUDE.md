@@ -121,6 +121,16 @@ First goal: a 7-day test with ~15 friends.
   (`C4GameDoc.winningLine`, from `findWinningLine` in `src/lib/rules/connect4.ts`)
   pulse once the game ends -- both computed server-side so they're identical
   for both players and survive a refresh, not just a one-off animation.
+  `POLL_MS` is 400ms (down from an original 1000ms): the mover sees their own
+  drop instantly (the optimistic render above), but the *opponent* only sees
+  it on their next poll tick, which lands somewhere between 0 and `POLL_MS`
+  after the move -- so this constant directly is the felt "how late does the
+  other player's screen update" delay the user reported (diagnosed live: it
+  matched a 1000ms poll's average/worst case exactly). Dropping it to 400ms
+  was safe to do precisely because of the heartbeat-write throttle above --
+  the extra polls are now cheap reads, not extra write-concern round trips.
+  Verified live (two real browser pages, forged cookies): the opponent's page
+  reflected a drop in ~100ms with no interaction of its own.
 - Connect 4 presence (`resolvePresence`/`touchPresence` in `src/lib/engine/connect4.ts`,
   `GARAM_CONFIG.c4Presence`): every view-poll or move from a player doubles as a
   heartbeat (`lastSeenAt`). No heartbeat for 10s marks them offline

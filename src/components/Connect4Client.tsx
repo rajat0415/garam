@@ -7,7 +7,14 @@ import { loadArea } from "@/lib/client/identity";
 import type { C4View } from "@/lib/engine/connect4";
 import type { C4Cell } from "@/types/domain";
 
-const POLL_MS = 1000;
+// Lower than Jodi/GARAM's poll intervals on purpose: Connect4's own move only
+// renders instantly for the mover (optimistic render below); the opponent
+// only sees it on their next poll tick, which averages POLL_MS/2 and caps at
+// POLL_MS -- so this interval directly is the felt "how late does the other
+// player's screen update" delay. 400ms was safe to drop to (vs. the earlier
+// 1000ms) once touchPresence's heartbeat write was throttled separately, so
+// the extra polls are cheap reads, not extra write-concern round trips.
+const POLL_MS = 400;
 
 export default function Connect4Client({ gameId }: { gameId: string }) {
   const router = useRouter();
