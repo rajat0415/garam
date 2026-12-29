@@ -91,7 +91,7 @@ export interface StreakDayDoc {
   distinctHolders: string[];
 }
 
-export type C4Status = "waiting" | "active" | "won" | "draw";
+export type C4Status = "waiting" | "active" | "won" | "draw" | "abandoned";
 /** 0 = empty, 1/2 = which player's piece occupies a cell. */
 export type C4Cell = 0 | 1 | 2;
 
@@ -100,6 +100,10 @@ export interface C4PlayerSlot {
   nickname: string;
   /** Case-insensitive match key for `nickname` (see rules/nickname.ts), so two players in one game can't share a name. */
   nicknameKey: string;
+  /** Last time this player's browser was confirmed present (a view poll or a move doubles as a heartbeat). Null until their first poll. */
+  lastSeenAt: Date | null;
+  /** Set once lastSeenAt goes stale past c4Presence.onlineTimeoutMs; cleared the instant they're seen again. Still set past disconnectGraceMs ends the match in their opponent's favor. */
+  disconnectedSince: Date | null;
 }
 
 export interface C4GameDoc {

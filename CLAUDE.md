@@ -8,10 +8,15 @@ to a game picker (`/games`), which currently lists two games:
 First goal: a 7-day test with ~15 friends.
 
 ## Multi-game architecture (changed by explicit user decision, was GARAM-only)
-- `/` collects nickname + GPS-resolved area once, holding them only in
-  `sessionStorage` (`src/lib/client/identity.ts`) — no server call yet.
+- `/` collects nickname + GPS-resolved area once, holding them in `localStorage`
+  (`src/lib/client/identity.ts`) so a returning visitor skips straight to
+  `/games` instead of being asked again — no server call yet at this step.
 - `/games` (`GamesClient.tsx`) reads that and offers each game as a card; picking
-  one POSTs nickname+area to that game's own "enter" endpoint.
+  one POSTs nickname+area to that game's own "enter" endpoint. A `LogoutButton`
+  (`src/components/LogoutButton.tsx`) clears both game cookies and the
+  localStorage identity, then does a hard `window.location.href` navigation (not
+  `router.push`) to dodge a Router Cache bug where a soft nav reactivates the
+  stale, already-mounted `/` page instead of remounting it fresh.
 - Each game owns its identity independently — there is no shared cross-game user
   record. GARAM keeps its existing `garam_player` cookie/`PlayerDoc` untouched.
   Connect 4 has its own minimal cookie/id (`src/lib/auth/c4session.ts`, `garam_c4_user`)
@@ -24,6 +29,13 @@ First goal: a 7-day test with ~15 friends.
   guard — the same "filter on expected current state" atomicity pattern as every
   GARAM core transition, just via a version number since board state is complex
   to filter on directly.
+- Connect 4 presence (`resolvePresence`/`touchPresence` in `src/lib/engine/connect4.ts`,
+  `GARAM_CONFIG.c4Presence`): every view-poll or move from a player doubles as a
+  heartbeat (`lastSeenAt`). No heartbeat for 10s marks them offline
+  (`disconnectedSince` set); still offline 30s after that forfeits the match to
+  the other player (`status: "abandoned"`, `winnerSlot` set) — lazy, recomputed
+  on every read, no cron, same spirit as GARAM's `resolveLazyExpiry`. Coming back
+  within the 30s window (another poll/move) clears the timer and nothing happens.
 
 ## Stack
 - Next.js App Router, TypeScript strict, Tailwind, deployed on Vercel (frontend AND backend: API routes / Server Actions).

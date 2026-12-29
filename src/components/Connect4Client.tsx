@@ -64,8 +64,14 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
   }
 
   const yourTurn = view.yourSlot !== null && view.status === "active" && view.turnSlot === view.yourSlot;
-  const youWon = view.status === "won" && view.winnerSlot === view.yourSlot;
-  const youLost = view.status === "won" && view.winnerSlot !== view.yourSlot;
+  const youWon = (view.status === "won" || view.status === "abandoned") && view.winnerSlot === view.yourSlot;
+  const youLost = (view.status === "won" || view.status === "abandoned") && view.winnerSlot !== null && view.winnerSlot !== view.yourSlot;
+
+  const opponent = view.players.find((p) => p.slot !== view.yourSlot);
+  const disconnectBanner =
+    view.status === "active" && opponent?.disconnectedForMs != null
+      ? Math.max(0, Math.ceil((view.disconnectGraceMs - opponent.disconnectedForMs) / 1000))
+      : null;
 
   return (
     <main className="flex-1 flex flex-col items-center justify-center px-4 py-8 gap-6 text-center">
@@ -82,10 +88,16 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
               view.yourSlot === p.slot ? "bg-white/20 font-semibold" : "bg-white/5 text-white/60"
             }`}
           >
-            {p.nickname} {p.slot === 1 ? "🟠" : "🔵"}
+            {p.nickname} {p.slot === 1 ? "🟠" : "🔵"} {p.online ? "🟢" : "⚫"}
           </span>
         ))}
       </div>
+
+      {disconnectBanner !== null && (
+        <p className="text-amber-400 text-sm">
+          Opponent disconnected — match ends in {disconnectBanner}s if they don&apos;t come back.
+        </p>
+      )}
 
       <StatusLine view={view} yourTurn={yourTurn} youWon={youWon} youLost={youLost} />
 
@@ -93,7 +105,7 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
 
       {error && <p className="text-red-400 text-sm">{error}</p>}
 
-      {(view.status === "won" || view.status === "draw") && (
+      {(view.status === "won" || view.status === "draw" || view.status === "abandoned") && (
         <button onClick={handlePlayAgain} className="bg-orange-600 rounded-full px-6 py-3 font-semibold mt-2">
           Play again
         </button>
@@ -125,6 +137,11 @@ function StatusLine({
   }
   if (view.status === "draw") {
     return <p className="text-xl font-bold text-white/70">It&apos;s a draw</p>;
+  }
+  if (view.status === "abandoned") {
+    if (youWon) return <p className="text-xl font-bold text-green-400">Opponent left — you win!</p>;
+    if (youLost) return <p className="text-xl font-bold text-red-400">You were disconnected too long — match ended</p>;
+    return <p className="text-xl font-bold text-white/70">Match ended — both players disconnected</p>;
   }
   if (view.yourSlot === null) {
     return <p className="text-white/60">Watching this game</p>;

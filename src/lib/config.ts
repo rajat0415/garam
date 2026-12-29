@@ -80,6 +80,14 @@ export const GARAM_CONFIG = {
 
   // Polling cadence while held (client -> server)
   pollMs: 1000,
+
+  // Connect 4 presence: a player's view-poll/move doubles as a heartbeat, so
+  // going longer than onlineTimeoutMs without one counts as offline; staying
+  // offline past disconnectGraceMs forfeits the match to the other player.
+  c4Presence: {
+    onlineTimeoutMs: 10 * 1000,
+    disconnectGraceMs: 30 * 1000,
+  },
 } as const;
 
 export type GaramConfig = typeof GARAM_CONFIG;

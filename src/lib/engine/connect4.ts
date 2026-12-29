@@ -3,6 +3,7 @@ import { newId } from "@/lib/auth/ids";
 import { normalizeAreaKey } from "@/lib/rules/area";
 import { normalizeNicknameKey } from "@/lib/rules/nickname";
 import { checkWinner, dropPiece, emptyBoard, isBoardFull } from "@/lib/rules/connect4";
+import { GARAM_CONFIG } from "@/lib/config";
 import type { C4Cell, C4GameDoc, C4Status } from "@/types/domain";
 
 const ACTIVE_STATUSES: C4Status[] = ["waiting", "active"];
@@ -38,7 +39,7 @@ export async function findOrJoinC4Game(opts: { area: string; nickname: string; u
       "players.nicknameKey": { $ne: nicknameKey },
     },
     {
-      $push: { players: { userId: opts.userId, nickname: opts.nickname, nicknameKey } },
+      $push: { players: { userId: opts.userId, nickname: opts.nickname, nicknameKey, lastSeenAt: now, disconnectedSince: null } },
       $set: { status: "active", turnSlot: 1, updatedAt: now },
     },
     { returnDocument: "after" },
@@ -52,7 +53,7 @@ export async function findOrJoinC4Game(opts: { area: string; nickname: string; u
     area: opts.area,
     status: "waiting",
     board: emptyBoard(),
-    players: [{ userId: opts.userId, nickname: opts.nickname, nicknameKey }],
+    players: [{ userId: opts.userId, nickname: opts.nickname, nicknameKey, lastSeenAt: now, disconnectedSince: null }],
     turnSlot: 1,
     winnerSlot: null,
     version: 0,
@@ -60,6 +61,57 @@ export async function findOrJoinC4Game(opts: { area: string; nickname: string; u
     updatedAt: now,
   });
   return { gameId };
+}
+
+/** Records that `userId` was just seen (a view poll or a move), clearing any disconnect timer. */
+async function touchPresence(gameId: string, userId: string, now: Date): Promise<void> {
+  const games = await c4GamesCol();
+  await games.updateOne(
+    { _id: gameId, "players.userId": userId },
+    { $set: { "players.$[elem].lastSeenAt": now, "players.$[elem].disconnectedSince": null } },
+    { arrayFilters: [{ "elem.userId": userId }] },
+  );
+}
+
+/**
+ * Lazy presence check, same spirit as GARAM's resolveLazyExpiry: no cron,
+ * just recomputed on every read/action. Marks a player disconnected once
+ * their last heartbeat goes stale, and -- if they stay stale past the grace
+ * period -- ends the match in the other player's favor.
+ */
+async function resolvePresence(gameId: string, now: Date): Promise<C4GameDoc | null> {
+  const games = await c4GamesCol();
+  const game = await games.findOne({ _id: gameId });
+  if (!game || game.status !== "active") return game;
+
+  const { onlineTimeoutMs, disconnectGraceMs } = GARAM_CONFIG.c4Presence;
+
+  for (const slot of game.players) {
+    const lastSeen = slot.lastSeenAt ?? game.createdAt;
+    const stale = now.getTime() - lastSeen.getTime() > onlineTimeoutMs;
+
+    if (stale && !slot.disconnectedSince) {
+      await games.updateOne(
+        { _id: gameId, "players.userId": slot.userId },
+        { $set: { "players.$[elem].disconnectedSince": now } },
+        { arrayFilters: [{ "elem.userId": slot.userId }] },
+      );
+      slot.disconnectedSince = now;
+    }
+
+    if (slot.disconnectedSince && now.getTime() - slot.disconnectedSince.getTime() >= disconnectGraceMs) {
+      const otherSlot = game.players.find((p) => p.userId !== slot.userId);
+      const winnerIndex = otherSlot ? game.players.indexOf(otherSlot) : -1;
+      const ended = await games.findOneAndUpdate(
+        { _id: gameId, status: "active" },
+        { $set: { status: "abandoned", winnerSlot: winnerIndex === -1 ? null : ((winnerIndex + 1) as 1 | 2), updatedAt: now } },
+        { returnDocument: "after" },
+      );
+      if (ended) return ended;
+    }
+  }
+
+  return game;
 }
 
 export interface C4View {
@@ -70,12 +122,16 @@ export interface C4View {
   turnSlot: 1 | 2;
   winnerSlot: 1 | 2 | null;
   yourSlot: 1 | 2 | null;
-  players: Array<{ slot: 1 | 2; nickname: string }>;
+  players: Array<{ slot: 1 | 2; nickname: string; online: boolean; disconnectedForMs: number | null }>;
+  /** How long an opponent's silence must persist before they forfeit (ms); lets the client render a countdown. */
+  disconnectGraceMs: number;
 }
 
 export async function getC4View(gameId: string, userId: string | null): Promise<C4View | null> {
-  const games = await c4GamesCol();
-  const game = await games.findOne({ _id: gameId });
+  const now = new Date();
+  if (userId) await touchPresence(gameId, userId, now);
+
+  const game = await resolvePresence(gameId, now);
   if (!game) return null;
 
   const yourIndex = userId ? game.players.findIndex((p) => p.userId === userId) : -1;
@@ -89,7 +145,13 @@ export async function getC4View(gameId: string, userId: string | null): Promise<
     turnSlot: game.turnSlot,
     winnerSlot: game.winnerSlot,
     yourSlot,
-    players: game.players.map((p, i) => ({ slot: (i + 1) as 1 | 2, nickname: p.nickname })),
+    players: game.players.map((p, i) => {
+      const lastSeen = p.lastSeenAt ?? game.createdAt;
+      const online = now.getTime() - lastSeen.getTime() <= GARAM_CONFIG.c4Presence.onlineTimeoutMs;
+      const disconnectedForMs = p.disconnectedSince ? now.getTime() - p.disconnectedSince.getTime() : null;
+      return { slot: (i + 1) as 1 | 2, nickname: p.nickname, online, disconnectedForMs };
+    }),
+    disconnectGraceMs: GARAM_CONFIG.c4Presence.disconnectGraceMs,
   };
 }
 
@@ -99,7 +161,10 @@ export type C4MoveResult =
 
 export async function applyC4Move(opts: { gameId: string; userId: string; col: number }): Promise<C4MoveResult> {
   const games = await c4GamesCol();
-  const game = await games.findOne({ _id: opts.gameId });
+  const now = new Date();
+  await touchPresence(opts.gameId, opts.userId, now);
+
+  const game = await resolvePresence(opts.gameId, now);
   if (!game) return { ok: false, reason: "not_found" };
 
   const slotIndex = game.players.findIndex((p) => p.userId === opts.userId);
