@@ -30,7 +30,13 @@ First goal: a 7-day test with ~15 friends.
   (not a separate page — shown right there). Signed in with a nickname →
   resolves/caches the GPS area (`src/lib/client/identity.ts`, now area-only,
   `localStorage` key `garam_area` — nickname is never cached client-side
-  anymore, it lives on the account) and redirects to `/games`.
+  anymore, it lives on the account) and redirects to `/games`. Its look (brand
+  emblem + wordmark over a card with the sign-in/nickname step inside) follows
+  a reference the user supplied (`garam_nickname_entry.html`), the same
+  satin-dark palette and Plus Jakarta Sans/DM Sans fonts as Connect 4's
+  redesign. Scoped to `/` only via a font-var wrapper div in `page.tsx` (same
+  pattern as `src/app/c4/layout.tsx`) and `home-*` classes in
+  `src/app/globals.css`, so `/games` and the rest of GARAM are untouched.
 - `/games` (`GamesClient.tsx`) reads the cached area and `/api/me`'s profile,
   offers each game as a card (POSTs just `{area}` to that game's "enter"
   endpoint — nickname comes from the account server-side), and has a profile

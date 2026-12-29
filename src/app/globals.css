@@ -169,3 +169,91 @@
 .c4-primary-btn:hover {
   opacity: 0.9;
 }
+
+/* Home / nickname-onboarding visual reference (see garam_nickname_entry.html):
+   the same satin-dark palette as Connect 4's redesign, kept scoped to home-
+   classes (applied only within "/", via the font-var wrapper in page.tsx) so
+   /games and the rest of GARAM keep their existing look untouched. */
+.home-body {
+  font-family: var(--font-dmsans), sans-serif;
+}
+
+.home-bg {
+  background: radial-gradient(ellipse 70% 50% at 50% 0%, #1f2235 0%, #12131a 70%);
+  color: #f3f4f8;
+}
+
+.home-display {
+  font-family: var(--font-jakarta), sans-serif;
+  font-weight: 800;
+  font-size: 36px;
+  line-height: 42px;
+  letter-spacing: -0.8px;
+}
+
+.home-label-lg {
+  font-family: var(--font-jakarta), sans-serif;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.home-label-sm {
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.home-emblem {
+  background: #232636;
+  border: 1px solid #2d3145;
+  color: #ff7a59;
+  box-shadow:
+    0 24px 64px -16px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.home-card {
+  background: #1b1d29;
+  border: 1px solid #2d3145;
+  box-shadow:
+    0 24px 64px -16px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.home-input {
+  background: #10121b;
+  border: 1px solid #2d3145;
+  color: #f3f4f8;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.home-input::placeholder {
+  color: #9ca3b8;
+}
+.home-input:focus {
+  outline: none;
+  border-color: #ff7a59;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.55),
+    0 0 0 3px rgba(255, 122, 89, 0.25);
+}
+
+.home-primary-btn {
+  background: #ff7a59;
+  color: #12131a;
+}
+.home-primary-btn:hover {
+  opacity: 0.9;
+}
+
+.home-google-btn {
+  background: #f3f4f8;
+  color: #12131a;
+}
+.home-google-btn:hover {
+  opacity: 0.9;
+}
