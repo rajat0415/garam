@@ -6,11 +6,23 @@ function requiredEnv(name: string): string {
   return value;
 }
 
+/**
+ * The app's own public base URL, straight from config -- never derived from
+ * a request's own `request.url`. Under the custom server (server.ts), Next's
+ * `next({dev})` is never told what hostname/port it's bound to, so anything
+ * that resolves a relative URL against `request.url` silently falls back to
+ * Next's own internal default host instead of the real public one (this is
+ * exactly what caused the login redirect to land on a `localhost` URL after
+ * sign-in, even though this function always had the correct value). Every
+ * absolute URL this app builds -- the OAuth redirect_uri and the callback's
+ * post-login redirects -- goes through this single source of truth instead.
+ */
+export function baseUrl(): string {
+  return requiredEnv("NEXT_PUBLIC_BASE_URL");
+}
+
 function redirectUri(): string {
-  const base = requiredEnv("NEXT_PUBLIC_BASE_URL");
-  // TEMPORARY debug log -- remove once the redirect_uri mismatch is confirmed fixed.
-  console.log(`[redirectUri] NEXT_PUBLIC_BASE_URL=${base}`);
-  return `${base}/api/auth/google/callback`;
+  return `${baseUrl()}/api/auth/google/callback`;
 }
 
 function client(): OAuth2Client {
