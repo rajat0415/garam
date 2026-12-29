@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { getJson, postJson } from "@/lib/client/api";
 import { loadIdentity } from "@/lib/client/identity";
 import type { C4View } from "@/lib/engine/connect4";
@@ -46,6 +45,15 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
     }
   }
 
+  async function handleEndGame() {
+    try {
+      await postJson(`/api/connect4/${gameId}/end`, {});
+    } catch {
+      // best-effort -- still leave even if the request fails
+    }
+    router.push("/games");
+  }
+
   async function handlePlayAgain() {
     const identity = loadIdentity();
     if (!identity) {
@@ -84,7 +92,6 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
 
         <div>
           <h1 className="c4-display">Connect 4</h1>
-          <p className="c4-label-sm text-[#a9abb2] mt-1">{view.area}</p>
         </div>
 
         {opponent ? (
@@ -131,12 +138,12 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
           </button>
         )}
 
-        <Link
-          href="/games"
+        <button
+          onClick={handleEndGame}
           className="c4-surface-high inline-flex items-center justify-center px-5 py-3 rounded-[12px] c4-label-lg text-[#e1e2e9] transition-colors"
         >
-          Switch game
-        </Link>
+          End game
+        </button>
       </div>
     </main>
   );

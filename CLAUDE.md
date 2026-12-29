@@ -34,6 +34,12 @@ First goal: a 7-day test with ~15 friends.
   design the user supplied (`connect_4_match.html`). Scoped entirely to
   `/c4` -- fonts in `src/app/c4/layout.tsx`, colors/typography in the `c4-*`
   classes in `src/app/globals.css` -- so GARAM's own pages are untouched.
+- Connect 4 has an explicit "End game" control (`endC4Game` in
+  `src/lib/engine/connect4.ts`, `POST /api/connect4/[gameId]/end`): a solo
+  waiting lobby is just cancelled, an active match is forfeited to the other
+  player immediately (no grace period -- unlike the presence timeout below,
+  this is a deliberate choice), and a finished game is left untouched. There
+  is no "Switch game" option inside a Connect 4 match -- only End game.
 - Connect 4 presence (`resolvePresence`/`touchPresence` in `src/lib/engine/connect4.ts`,
   `GARAM_CONFIG.c4Presence`): every view-poll or move from a player doubles as a
   heartbeat (`lastSeenAt`). No heartbeat for 10s marks them offline

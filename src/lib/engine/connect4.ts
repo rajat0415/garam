@@ -155,6 +155,40 @@ export async function getC4View(gameId: string, userId: string | null): Promise<
   };
 }
 
+export type C4EndResult = { ok: true } | { ok: false; reason: "not_found" | "not_a_player" };
+
+/**
+ * A player deliberately leaving ("End game"), as opposed to the lazy
+ * presence timeout: a solo waiting lobby is just cancelled (nobody to
+ * forfeit to), an active match is forfeited to the other player immediately
+ * (no grace period -- this is an explicit choice, not a dropped connection),
+ * and an already-finished game is left untouched.
+ */
+export async function endC4Game(opts: { gameId: string; userId: string }): Promise<C4EndResult> {
+  const games = await c4GamesCol();
+  const game = await games.findOne({ _id: opts.gameId });
+  if (!game) return { ok: false, reason: "not_found" };
+
+  const slotIndex = game.players.findIndex((p) => p.userId === opts.userId);
+  if (slotIndex === -1) return { ok: false, reason: "not_a_player" };
+
+  if (game.status === "waiting") {
+    await games.deleteOne({ _id: opts.gameId, status: "waiting" });
+    return { ok: true };
+  }
+
+  if (game.status === "active") {
+    const mySlot = (slotIndex + 1) as 1 | 2;
+    const otherSlot: 1 | 2 = mySlot === 1 ? 2 : 1;
+    await games.updateOne(
+      { _id: opts.gameId, status: "active" },
+      { $set: { status: "abandoned", winnerSlot: otherSlot, updatedAt: new Date() } },
+    );
+  }
+
+  return { ok: true };
+}
+
 export type C4MoveResult =
   | { ok: true }
   | { ok: false; reason: "not_found" | "not_a_player" | "not_active" | "not_your_turn" | "column_full" | "conflict" };
