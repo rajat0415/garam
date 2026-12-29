@@ -108,8 +108,16 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
       ? Math.max(0, Math.ceil((view.disconnectGraceMs - opponent.disconnectedForMs) / 1000))
       : null;
 
+  const bgVariant = statusVariant(view, yourTurn, youWon, youLost);
+  const bgAccent = ACCENT[bgVariant];
+
   return (
-    <main className="c4-page c4-body flex-1 flex flex-col items-center px-4 py-8 gap-5">
+    <main className="c4-page c4-body flex-1 flex flex-col items-center px-4 py-8 gap-5 relative z-0 overflow-hidden">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 transition-colors duration-700 ease-out"
+        style={{ backgroundColor: bgAccent, opacity: 0.07, zIndex: -1 }}
+      />
       <header className="w-full max-w-sm flex items-center justify-center gap-3">
         <div className="c4-logo-mark" aria-hidden="true">
           <span className="c4-logo-dot-a" />
@@ -260,6 +268,25 @@ const ACCENT: Record<StatusVariant, string> = {
   muted: "#9ca3b8",
 };
 
+/**
+ * Same variant a given view/outcome maps to everywhere it's shown (the
+ * status strip's accent stripe, and the whole-page background tint below) --
+ * one place deciding "whose turn/whose win does this look like", so the two
+ * never drift apart.
+ */
+function statusVariant(view: C4View, yourTurn: boolean, youWon: boolean, youLost: boolean): StatusVariant {
+  if (view.status === "waiting") return "muted";
+  if (view.status === "won") return youWon ? "win" : youLost ? "loss" : "neutral";
+  if (view.status === "draw") return "neutral";
+  if (view.status === "abandoned") {
+    if (youWon) return "win";
+    if (youLost) return "loss";
+    return "neutral";
+  }
+  if (view.yourSlot === null) return "muted";
+  return view.turnSlot === 1 ? "p1" : "p2";
+}
+
 function StatusStrip({
   view,
   yourTurn,
@@ -271,52 +298,43 @@ function StatusStrip({
   youWon: boolean;
   youLost: boolean;
 }) {
-  let variant: StatusVariant = "muted";
+  const variant = statusVariant(view, yourTurn, youWon, youLost);
   let text: string;
   let badge: string;
-  let icon: React.ReactNode = <HourglassIcon />;
+  let icon: React.ReactNode;
 
   if (view.status === "waiting") {
     text = "Waiting for another player nearby…";
     badge = "···";
-    variant = "muted";
     icon = <HourglassIcon />;
   } else if (view.status === "won") {
     badge = youWon ? "WIN" : youLost ? "LOSS" : "—";
     text = youWon ? "You won!" : youLost ? "You lost" : "Game over";
-    variant = youWon ? "win" : youLost ? "loss" : "neutral";
     icon = youWon ? <TrophyIcon /> : youLost ? <XIcon /> : <FlagIcon />;
   } else if (view.status === "draw") {
     badge = "=";
     text = "It's a draw";
-    variant = "neutral";
     icon = <FlagIcon />;
   } else if (view.status === "abandoned") {
     if (youWon) {
       badge = "WIN";
       text = "Opponent left — you win!";
-      variant = "win";
       icon = <TrophyIcon />;
     } else if (youLost) {
       badge = "LOSS";
       text = "You were disconnected too long — match ended";
-      variant = "loss";
       icon = <XIcon />;
     } else {
       badge = "—";
       text = "Match ended — both players disconnected";
-      variant = "neutral";
       icon = <FlagIcon />;
     }
   } else if (view.yourSlot === null) {
     badge = "···";
     text = "Watching this game";
-    variant = "muted";
     icon = <HourglassIcon />;
   } else {
-    const turnSlot = view.turnSlot;
-    badge = `P${turnSlot}`;
-    variant = turnSlot === 1 ? "p1" : "p2";
+    badge = `P${view.turnSlot}`;
     text = yourTurn ? "Your turn — pick a column" : "Opponent's turn";
     icon = yourTurn ? <DotIcon /> : <HourglassIcon />;
   }
@@ -393,7 +411,7 @@ function Board({
           onClick={() => onDrop(col)}
           disabled={disabled}
           aria-label={`Drop in column ${col + 1}`}
-          className="group flex flex-col items-center gap-2 disabled:opacity-40"
+          className="group flex flex-col items-center gap-2"
         >
           <span className="w-10 h-5 flex items-center justify-center text-[#9ca3b8]/50 group-disabled:text-[#9ca3b8]/20">
             <ChevronDownIcon />

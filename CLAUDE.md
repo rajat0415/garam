@@ -80,9 +80,21 @@ First goal: a 7-day test with ~15 friends.
   entirely to `/c4` -- fonts in `src/app/c4/layout.tsx`, colors/typography in
   the `c4-*` classes in `src/app/globals.css` -- so GARAM's own pages are
   untouched. The status strip's accent color (coral for P1's turn, sky for
-  P2's, mint for a win, rose for a loss) is computed inline in
-  `Connect4Client.tsx` (a small `ACCENT` hex lookup) rather than as fixed CSS
-  classes, since it's a dynamic multi-state badge.
+  P2's, mint for a win, rose for a loss) is computed by the shared
+  `statusVariant()` helper in `Connect4Client.tsx`, which both `StatusStrip`
+  and the page-level background tint call so the two never drift out of sync.
+  After a move, the board no longer dims (`disabled:opacity-40` was removed
+  from the `Board` column buttons by explicit user decision -- it read as a
+  harsh "disabled" look); instead, a `pointer-events-none`, absolutely
+  positioned overlay behind all page content (`<main>` needs `relative z-0`
+  so the overlay's `z-index: -1` is scoped to it, not escaped to a
+  higher-up stacking context where it'd render under the page's own opaque
+  background and be invisible) tints the whole page a low-opacity (7%)
+  wash of whichever `ACCENT` color matches the current turn, with a
+  `transition-colors duration-700` for a smooth shift -- "not high contrast,
+  very low nice aesthetic contrast" per the user's own wording. Verified live
+  via forged-cookie screenshots: pixel samples confirmed the tint is present
+  and shifts from coral to sky as `turnSlot` flips.
 - Connect 4 has an explicit "End game" control (`endC4Game` in
   `src/lib/engine/connect4.ts`, `POST /api/connect4/[gameId]/end`): a solo
   waiting lobby is just cancelled, an active match is forfeited to the other
