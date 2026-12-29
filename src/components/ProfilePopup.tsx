@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { postJson } from "@/lib/client/api";
+import { clearArea } from "@/lib/client/identity";
 
 export interface PublicProfile {
   nickname: string;
@@ -27,6 +28,8 @@ export default function ProfilePopup({
   const [nickname, setNickname] = useState(profile.nickname);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -46,6 +49,20 @@ export default function ProfilePopup({
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleDeleteAccount() {
+    setDeleting(true);
+    try {
+      await postJson<{ ok: true }>("/api/me/delete", {});
+    } catch {
+      // best-effort -- the cookie is cleared server-side regardless once signed in
+    }
+    clearArea();
+    // Hard navigation, not router.push: same reasoning as LogoutButton -- a soft
+    // nav can reactivate a stale, already-mounted "/" from Next's router cache.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional hard reset, see above
+    window.location.href = "/";
   }
 
   return (
@@ -106,6 +123,37 @@ export default function ProfilePopup({
           <Stat label="GARAM points" value={profile.garamPoints} />
           <Stat label="Connect 4 points" value={profile.c4Points} />
           <Stat label="Connect 4 record" value={`${profile.c4Wins}-${profile.c4Losses}-${profile.c4Draws}`} />
+        </div>
+
+        <div className="mt-5 pt-4 border-t border-white/10">
+          {!confirmingDelete ? (
+            <button onClick={() => setConfirmingDelete(true)} className="text-red-400/70 text-xs underline">
+              Delete my account
+            </button>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <p className="text-white/50 text-xs">
+                This permanently deletes your account, points, and nickname -- any games in progress are ended. This
+                can&apos;t be undone.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  onClick={handleDeleteAccount}
+                  disabled={deleting}
+                  className="bg-red-600 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-50"
+                >
+                  {deleting ? "Deleting…" : "Yes, delete it"}
+                </button>
+                <button
+                  onClick={() => setConfirmingDelete(false)}
+                  disabled={deleting}
+                  className="bg-white/10 rounded-lg px-3 py-2 text-xs disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

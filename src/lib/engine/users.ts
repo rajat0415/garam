@@ -1,6 +1,8 @@
-import { usersCol } from "@/lib/db/collections";
+import { usersCol, playersCol } from "@/lib/db/collections";
 import { newId } from "@/lib/auth/ids";
 import { normalizeNicknameKey } from "@/lib/rules/nickname";
+import { leaveGroupAndDeleteData } from "@/lib/engine/groups";
+import { removeUserFromC4Games } from "@/lib/engine/connect4";
 import type { UserDoc } from "@/types/domain";
 
 /** First Google sign-in creates the account; every later one just refreshes the email. */
@@ -72,4 +74,24 @@ export async function getPublicProfile(userId: string): Promise<PublicProfile | 
     c4Points: user.c4Points,
     overallPoints: user.garamPoints + user.c4Points,
   };
+}
+
+/**
+ * Full account deletion: leaves every GARAM group the account is still in
+ * (deletes that personal data, same as the existing "leave group" flow),
+ * ends and anonymizes every Connect 4 game, then removes the account itself.
+ * Freeing `nicknameKey` and `googleSub` this way means the same nickname or
+ * Google account could be used again to sign up fresh afterward.
+ */
+export async function deleteAccount(userId: string): Promise<void> {
+  const players = await playersCol();
+  const activePlayers = await players.find({ userId, leftAt: null }).toArray();
+  for (const player of activePlayers) {
+    await leaveGroupAndDeleteData(player);
+  }
+
+  await removeUserFromC4Games(userId);
+
+  const users = await usersCol();
+  await users.deleteOne({ _id: userId });
 }

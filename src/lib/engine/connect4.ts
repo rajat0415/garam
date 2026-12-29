@@ -232,6 +232,26 @@ export async function endC4Game(opts: { gameId: string; userId: string }): Promi
   return { ok: true };
 }
 
+/**
+ * Account deletion: ends any game this account is still in (same consequence
+ * as "End game" -- cancel a solo lobby, forfeit an active match), then wipes
+ * their nickname from every game doc they ever appeared in, finished or not,
+ * since it's stored inline on the game rather than in a separate player row.
+ */
+export async function removeUserFromC4Games(userId: string): Promise<void> {
+  const games = await c4GamesCol();
+  const live = await games.find({ "players.userId": userId, status: { $in: ACTIVE_STATUSES } }).toArray();
+  for (const game of live) {
+    await endC4Game({ gameId: game._id, userId });
+  }
+
+  await games.updateMany(
+    { "players.userId": userId },
+    { $set: { "players.$[elem].nickname": "(deleted)" } },
+    { arrayFilters: [{ "elem.userId": userId }] },
+  );
+}
+
 export type C4MoveResult =
   | { ok: true }
   | { ok: false; reason: "not_found" | "not_a_player" | "not_active" | "not_your_turn" | "column_full" | "conflict" };
