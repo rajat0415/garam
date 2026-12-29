@@ -20,6 +20,7 @@ export default function PassLandingClient({ token }: { token: string }) {
   const [area, setArea] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     getJson<PreviewResponse>(`/api/pass/${token}`)
@@ -31,6 +32,7 @@ export default function PassLandingClient({ token }: { token: string }) {
     e?.preventDefault();
     setBusy(true);
     setError(null);
+    setFormError(null);
     try {
       const result = await postJson<{ groupId: string; error?: string }>(`/api/pass/${token}/take`, needsProfile ? { nickname, area } : {});
       router.push(`/group/${result.groupId}/hold`);
@@ -38,6 +40,9 @@ export default function PassLandingClient({ token }: { token: string }) {
       const message = err instanceof Error ? err.message : "Could not take the core";
       if (message === "nickname_required") {
         setNeedsProfile(true);
+      } else if (message === "nickname_taken") {
+        setNeedsProfile(true);
+        setFormError("Someone in this group is already using that nickname -- try another.");
       } else {
         setError(message);
       }
@@ -93,6 +98,7 @@ export default function PassLandingClient({ token }: { token: string }) {
           <button disabled={busy} className="bg-orange-600 rounded-full px-10 py-5 text-xl font-bold disabled:opacity-50">
             {busy ? "Taking…" : "Take it"}
           </button>
+          {formError && <p className="text-red-400 text-sm">{formError}</p>}
         </form>
       )}
 

@@ -46,6 +46,7 @@ First goal: a 7-day test with ~15 friends.
 11. MELT: holder loses that hold's points, streak resets to Day 1 (unless absorbed by a shield), and the core is free again immediately — anyone, including the player it just melted on, can take it right away. No holder cooldown and no delay before a new core appears. Changed by explicit user decision from the original 24h cooldown / 10-min delay.
 12. SHIELD: one per 7 days, max stock 1, absorbs exactly one melt.
 13. A player's first-ever hold is practice: can't melt before 15s, ends safely at 15s, UI says so.
+14. Nicknames are unique per group, case-insensitively ("Rajat" and "rajat" collide) — `src/lib/rules/nickname.ts`. Re-entering a group you're already in (e.g. picking GARAM again from `/games`) reuses your existing player instead of erroring or duplicating. Connect 4 applies the same case-insensitive check per game: a colliding nickname just falls through to a fresh waiting game instead of an error, since two people can't be in the same 2-player game anyway.
 
 ## Technical invariants
 - WhatsApp/any link-preview fetch is a GET. GET must NEVER mutate core state — only a POST from an explicit "Take it" tap can (`src/lib/rules/linkPreviewGuard.ts`).

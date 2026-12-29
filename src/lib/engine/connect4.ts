@@ -1,6 +1,7 @@
 import { c4GamesCol } from "@/lib/db/collections";
 import { newId } from "@/lib/auth/ids";
 import { normalizeAreaKey } from "@/lib/rules/area";
+import { normalizeNicknameKey } from "@/lib/rules/nickname";
 import { checkWinner, dropPiece, emptyBoard, isBoardFull } from "@/lib/rules/connect4";
 import type { C4Cell, C4GameDoc, C4Status } from "@/types/domain";
 
@@ -10,13 +11,16 @@ const ACTIVE_STATUSES: C4Status[] = ["waiting", "active"];
  * Matches a player into a Connect 4 game for their area: resumes a game
  * they're already in, joins someone else's single-player waiting game, or
  * starts a new waiting one. The join step is one atomic findOneAndUpdate
- * filtered on `status: "waiting"` and "not already a player here" -- the
- * same race-safety pattern as every other shared-state transition in this
- * app -- so two people can't both become "player 2" of the same game.
+ * filtered on `status: "waiting"`, "not already a player here", and "no
+ * nickname clash with the existing player" (case-insensitive) -- the same
+ * race-safety pattern as every other shared-state transition in this app --
+ * so two people can't both become "player 2" of the same game, and a name
+ * clash just falls through to starting a fresh waiting game instead.
  */
 export async function findOrJoinC4Game(opts: { area: string; nickname: string; userId: string }): Promise<{ gameId: string }> {
   const games = await c4GamesCol();
   const areaKey = normalizeAreaKey(opts.area);
+  const nicknameKey = normalizeNicknameKey(opts.nickname);
   const now = new Date();
 
   const existing = await games.findOne(
@@ -26,9 +30,15 @@ export async function findOrJoinC4Game(opts: { area: string; nickname: string; u
   if (existing) return { gameId: existing._id };
 
   const joined = await games.findOneAndUpdate(
-    { areaKey, status: "waiting", players: { $size: 1 }, "players.userId": { $ne: opts.userId } },
     {
-      $push: { players: { userId: opts.userId, nickname: opts.nickname } },
+      areaKey,
+      status: "waiting",
+      players: { $size: 1 },
+      "players.userId": { $ne: opts.userId },
+      "players.nicknameKey": { $ne: nicknameKey },
+    },
+    {
+      $push: { players: { userId: opts.userId, nickname: opts.nickname, nicknameKey } },
       $set: { status: "active", turnSlot: 1, updatedAt: now },
     },
     { returnDocument: "after" },
@@ -42,7 +52,7 @@ export async function findOrJoinC4Game(opts: { area: string; nickname: string; u
     area: opts.area,
     status: "waiting",
     board: emptyBoard(),
-    players: [{ userId: opts.userId, nickname: opts.nickname }],
+    players: [{ userId: opts.userId, nickname: opts.nickname, nicknameKey }],
     turnSlot: 1,
     winnerSlot: null,
     version: 0,

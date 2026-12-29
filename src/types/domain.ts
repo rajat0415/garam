@@ -45,6 +45,8 @@ export interface PlayerDoc {
   _id: string;
   groupId: string;
   nickname: string;
+  /** Case-insensitive match key for `nickname` (see rules/nickname.ts), for per-group uniqueness. */
+  nicknameKey: string;
   area: string;
   recoverySecretHash: string;
   firstHoldDone: boolean;
@@ -96,6 +98,8 @@ export type C4Cell = 0 | 1 | 2;
 export interface C4PlayerSlot {
   userId: string;
   nickname: string;
+  /** Case-insensitive match key for `nickname` (see rules/nickname.ts), so two players in one game can't share a name. */
+  nicknameKey: string;
 }
 
 export interface C4GameDoc {

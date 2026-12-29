@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { postJson } from "@/lib/client/api";
 import { loadIdentity, type Identity } from "@/lib/client/identity";
 
@@ -10,6 +11,13 @@ type GameKey = "garam" | "connect4";
 function readIdentity(): Identity | null {
   if (typeof window === "undefined") return null;
   return loadIdentity();
+}
+
+function friendlyError(message: string, fallback: string): string {
+  if (message === "nickname_taken") {
+    return "Someone in this area is already using that nickname -- go back and pick another.";
+  }
+  return message || fallback;
 }
 
 export default function GamesClient() {
@@ -30,7 +38,7 @@ export default function GamesClient() {
       const result = await postJson<{ groupId: string }>("/api/groups/join", identity);
       router.push(`/group/${result.groupId}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't join GARAM");
+      setError(friendlyError(err instanceof Error ? err.message : "", "Couldn't join GARAM"));
       setEntering(null);
     }
   }
@@ -43,7 +51,7 @@ export default function GamesClient() {
       const result = await postJson<{ gameId: string }>("/api/connect4/enter", identity);
       router.push(`/c4/${result.gameId}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't join Connect 4");
+      setError(friendlyError(err instanceof Error ? err.message : "", "Couldn't join Connect 4"));
       setEntering(null);
     }
   }
@@ -83,7 +91,14 @@ export default function GamesClient() {
         </button>
       </div>
 
-      {error && <p className="text-red-400 text-sm text-center max-w-sm">{error}</p>}
+      {error && (
+        <div className="text-center max-w-sm">
+          <p className="text-red-400 text-sm">{error}</p>
+          <Link href="/" className="text-white/40 text-xs underline mt-1 inline-block">
+            Change nickname
+          </Link>
+        </div>
+      )}
     </main>
   );
 }

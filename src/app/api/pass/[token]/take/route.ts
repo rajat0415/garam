@@ -35,6 +35,9 @@ export async function POST(request: Request, context: { params: Promise<{ token:
       return NextResponse.json({ error: "nickname_required" }, { status: 400 });
     }
     const joined = await joinGroupById({ groupId: link.groupId, nickname: parsed.data.nickname, area: parsed.data.area });
+    if (!joined.ok) {
+      return NextResponse.json({ error: joined.reason }, { status: 409 });
+    }
     await setPlayerCookie(joined.playerId);
     const players = await playersCol();
     player = await players.findOne({ _id: joined.playerId });
