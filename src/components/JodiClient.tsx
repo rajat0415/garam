@@ -1,29 +1,40 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getJson, postJson } from "@/lib/client/api";
-import { useLiveSignal } from "@/lib/client/useLiveSignal";
-import type { JodiReplayEntry, JodiView } from "@/lib/engine/jodi";
+import { useJodiSocket } from "@/lib/client/useJodiSocket";
+import type { JodiRoomView, JodiReplayViewEntry } from "@/lib/engine/jodiRooms";
 import { JODI_LABELS, JodiIcon } from "@/components/jodi/JodiIcons";
 
-// A fallback only -- the opponent's flip reaches this page instantly via the
-// WebSocket push in useLiveSignal (server.ts's Change Stream watcher calls
-// poll() the moment Mongo actually changes), so this is just a backstop.
+// Fallback only, while the socket is down (or in local `next dev`, which has
+// no custom server/socket at all) -- the live state itself arrives directly
+// over the WebSocket (see useJodiSocket.ts), not as a wake-up signal that
+// triggers a separate fetch.
 const POLL_MS = 3000;
 const CARD_COUNT = 48;
 
 export default function JodiClient({ gameId }: { gameId: string }) {
   const router = useRouter();
-  const [view, setView] = useState<JodiView | null>(null);
+  const [view, setView] = useState<JodiRoomView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [flipping, setFlipping] = useState(false);
-  const [optimisticIndex, setOptimisticIndex] = useState<number | null>(null);
+  const [debug] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("debug") === "1");
 
-  // Replay-on-return: a snapshot of what we missed, played back locally
-  // before the server will accept any flip from us (see pendingReplay on the
-  // server view / "pending_replay" in applyJodiFlip).
-  const [replayQueue, setReplayQueue] = useState<JodiReplayEntry[] | null>(null);
+  // Drawn locally the instant you tap a card, before the server round-trip
+  // resolves, so it starts turning (and blocks other taps) without waiting
+  // on the network. Cleared once a server state whose version has moved past
+  // the flip we sent arrives (or an explicit rejection for that exact move).
+  const [optimisticIndex, setOptimisticIndex] = useState<number | null>(null);
+  const pendingMoveVersionRef = useRef<number | null>(null);
+  const pendingMoveIdRef = useRef<string | null>(null);
+
+  // Replay-on-return: a snapshot of what we missed, played back locally one
+  // flip at a time. Each step is only acknowledged to the server (advancing
+  // our seenFlipCount, unblocking our own next flip) once it has actually
+  // been shown -- sending the ack is never done ahead of the animation.
+  const [replayQueue, setReplayQueue] = useState<JodiReplayViewEntry[] | null>(null);
+  const [replayBaseSeen, setReplayBaseSeen] = useState(0);
   const [replayIndex, setReplayIndex] = useState(0);
   const [replayFinished, setReplayFinished] = useState(false);
   const [replayOpenIndices, setReplayOpenIndices] = useState<Set<number>>(new Set());
@@ -64,27 +75,61 @@ export default function JodiClient({ gameId }: { gameId: string }) {
     playTone(784, 0.1, 0.18);
   }, [playTone]);
 
+  const applyView = useCallback((next: JodiRoomView) => {
+    setView((prev) => {
+      if (prev && next.version < prev.version) return prev; // stale/out-of-order -- ignore
+      if (prev?.revealedBy) prevRevealedByRef.current = prev.revealedBy;
+      return next;
+    });
+    if (pendingMoveVersionRef.current !== null && next.version > pendingMoveVersionRef.current) {
+      pendingMoveVersionRef.current = null;
+      pendingMoveIdRef.current = null;
+      setOptimisticIndex(null);
+      setFlipping(false);
+    }
+  }, []);
+
   const poll = useCallback(async () => {
     try {
-      const res = await getJson<{ view: JodiView }>(`/api/jodi/${gameId}`);
-      setView((prev) => {
-        if (prev?.revealedBy) prevRevealedByRef.current = prev.revealedBy;
-        return res.view;
-      });
+      const res = await getJson<{ view: JodiRoomView }>(`/api/jodi/${gameId}`);
+      applyView(res.view);
     } catch {
       // transient network hiccup; next poll will retry
     }
-  }, [gameId]);
+  }, [gameId, applyView]);
 
   useEffect(() => {
     poll();
-    const id = setInterval(poll, POLL_MS);
-    return () => clearInterval(id);
   }, [poll]);
 
-  useLiveSignal(`jodi:${gameId}`, poll);
+  const handleFlipRejected = useCallback((moveId: string, reason: string) => {
+    if (pendingMoveIdRef.current !== moveId) return; // already resolved/superseded
+    pendingMoveVersionRef.current = null;
+    pendingMoveIdRef.current = null;
+    setOptimisticIndex(null);
+    setFlipping(false);
+    setError(
+      reason === "not_your_turn"
+        ? "Not your turn"
+        : reason === "pending_mismatch"
+          ? "Wait for the cards to flip back"
+          : reason === "pending_replay"
+            ? "Catching you up first…"
+            : "Couldn't flip that card",
+    );
+  }, []);
 
-  // Detect newly-matched pairs between polls, for the glow pulse + chime.
+  const { connected, sendFlip, sendReplayAck, debugStats } = useJodiSocket(gameId, applyView, handleFlipRejected, debug);
+
+  useEffect(() => {
+    // Poll every 3s only while the socket is down -- it's a backstop here,
+    // not the primary sync path, which is the socket itself.
+    if (connected) return;
+    const id = setInterval(poll, POLL_MS);
+    return () => clearInterval(id);
+  }, [connected, poll]);
+
+  // Detect newly-matched pairs between states, for the glow pulse + chime.
   useEffect(() => {
     if (!view) return;
     const prev = prevRevealedByRef.current;
@@ -106,8 +151,9 @@ export default function JodiClient({ gameId }: { gameId: string }) {
   useEffect(() => {
     if (!view) return;
     if (replayQueue === null && view.pendingReplay.length > 0) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: snapshots the server backlog once, to drive the replay animation below independent of further polls
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: snapshots the server backlog once, to drive the replay animation below independent of further pushes
       setReplayQueue(view.pendingReplay);
+      setReplayBaseSeen(view.yourSeenFlipCount ?? 0);
       setReplayIndex(0);
       setReplayFinished(false);
       setReplayOpenIndices(new Set());
@@ -115,7 +161,8 @@ export default function JodiClient({ gameId }: { gameId: string }) {
     }
   }, [view, replayQueue]);
 
-  // Drives the replay animation, one flip at a time.
+  // Drives the replay animation, one flip at a time -- each step sends an ack
+  // for exactly how many flips have now been shown, never ahead of it.
   useEffect(() => {
     if (!replayQueue || replayFinished) return;
     if (replayIndex >= replayQueue.length) {
@@ -139,25 +186,26 @@ export default function JodiClient({ gameId }: { gameId: string }) {
           return next;
         });
       }
+      const shown = replayBaseSeen + replayIndex + 1;
+      if (!sendReplayAck(shown)) {
+        postJson(`/api/jodi/${gameId}/replay-ack`, { upTo: shown }).catch(() => {});
+      }
       setReplayIndex((i) => i + 1);
     }, delay);
     return () => clearTimeout(timer);
-  }, [replayQueue, replayIndex, replayFinished, playMatchChime]);
+  }, [replayQueue, replayIndex, replayFinished, replayBaseSeen, playMatchChime, sendReplayAck, gameId]);
 
   async function continueAfterReplay() {
     setAcking(true);
     try {
-      await postJson(`/api/jodi/${gameId}/replay-ack`, {});
-    } catch {
-      // best-effort -- the next ack attempt (or a fresh poll) will catch up
-    } finally {
       setReplayQueue(null);
       setReplayIndex(0);
       setReplayFinished(false);
       setReplayOpenIndices(new Set());
       setReplaySymbols(new Map());
-      setAcking(false);
       await poll();
+    } finally {
+      setAcking(false);
     }
   }
 
@@ -168,26 +216,51 @@ export default function JodiClient({ gameId }: { gameId: string }) {
     setReplaySymbols(new Map());
   }
 
-  async function handleFlip(index: number) {
-    if (!view || flipping || replayQueue) return;
-    if (view.status !== "active" || view.yourSlot !== view.turnSlot) return;
-    if (view.open.length >= 2) return; // a mismatch is still settling
-    if (view.board[index] !== null) return; // already revealed or already open
+  // Read from refs, not closed-over state, so this callback's identity stays
+  // stable across every state push -- otherwise every card would re-render
+  // on every broadcast just because `onFlip` changed identity, defeating the
+  // point of memoizing <Card> below.
+  const viewRef = useRef(view);
+  const flippingRef = useRef(flipping);
+  const replayQueueRef = useRef(replayQueue);
+  useEffect(() => {
+    viewRef.current = view;
+    flippingRef.current = flipping;
+    replayQueueRef.current = replayQueue;
+  });
 
-    ensureAudio();
-    setFlipping(true);
-    setError(null);
-    setOptimisticIndex(index);
-    try {
-      await postJson(`/api/jodi/${gameId}/flip`, { index });
-      await poll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't flip that card");
-    } finally {
-      setOptimisticIndex(null);
-      setFlipping(false);
-    }
-  }
+  const handleFlip = useCallback(
+    async (index: number) => {
+      const current = viewRef.current;
+      if (!current || flippingRef.current || replayQueueRef.current) return;
+      if (current.status !== "active" || current.yourSlot !== current.turnSlot) return;
+      if (current.open.length >= 2) return; // a mismatch is still settling
+      if (current.board[index] !== null) return; // already revealed or already open
+
+      ensureAudio();
+      const moveId = crypto.randomUUID();
+      setFlipping(true);
+      setError(null);
+      setOptimisticIndex(index);
+      pendingMoveVersionRef.current = current.version;
+      pendingMoveIdRef.current = moveId;
+
+      const sentOverSocket = sendFlip(index, moveId, current.version);
+      if (!sentOverSocket) {
+        try {
+          const res = await postJson<{ view?: JodiRoomView }>(`/api/jodi/${gameId}/flip`, { position: index, moveId, version: current.version });
+          if (res.view) applyView(res.view);
+        } catch (err) {
+          pendingMoveVersionRef.current = null;
+          pendingMoveIdRef.current = null;
+          setOptimisticIndex(null);
+          setFlipping(false);
+          setError(err instanceof Error ? err.message : "Couldn't flip that card");
+        }
+      }
+    },
+    [gameId, applyView, sendFlip, ensureAudio],
+  );
 
   async function handleEndGame() {
     try {
@@ -245,6 +318,18 @@ export default function JodiClient({ gameId }: { gameId: string }) {
 
   return (
     <main className="jodi-page jodi-body flex-1 flex flex-col items-center px-4 py-8 gap-5">
+      {debug && (
+        <div className="fixed top-2 left-2 z-50 rounded-lg bg-black/80 text-[11px] text-white font-mono px-3 py-2 leading-tight space-y-0.5">
+          <div>socket: {connected ? "open" : "down (polling)"}</div>
+          <div>server: {view.serverMs}ms</div>
+          <div>
+            ping: {debugStats.pingMedianMs ?? "–"}ms (p95 {debugStats.pingP95Ms ?? "–"}ms)
+          </div>
+          <div>
+            flip→opponent: {debugStats.flipToOpponentMedianMs ?? "–"}ms (p95 {debugStats.flipToOpponentP95Ms ?? "–"}ms)
+          </div>
+        </div>
+      )}
       <header className="w-full max-w-sm flex items-center justify-center gap-2">
         <h1 className="jodi-display">Jodi</h1>
       </header>
@@ -341,7 +426,7 @@ export default function JodiClient({ gameId }: { gameId: string }) {
   );
 }
 
-function subtitleFor(view: JodiView, isYou: boolean, won: boolean, lost: boolean, isThisSlotsTurn: boolean): string {
+function subtitleFor(view: JodiRoomView, isYou: boolean, won: boolean, lost: boolean, isThisSlotsTurn: boolean): string {
   if (view.status === "waiting") return "Waiting for an opponent…";
   if (view.status === "won") return won ? "Winner" : lost ? "Lost" : "Game over";
   if (view.status === "draw") return "Draw";
@@ -422,7 +507,7 @@ function formatRemaining(ms: number): string {
   return `${mins}m`;
 }
 
-function StatusStrip({ view, yourTurn, youWon, youLost }: { view: JodiView; yourTurn: boolean; youWon: boolean; youLost: boolean }) {
+function StatusStrip({ view, yourTurn, youWon, youLost }: { view: JodiRoomView; yourTurn: boolean; youWon: boolean; youLost: boolean }) {
   let variant: StatusVariant = "muted";
   let text: string;
   let badge: string;
@@ -493,7 +578,7 @@ function Board({
   onFlip,
   disabled,
 }: {
-  view: JodiView;
+  view: JodiRoomView;
   optimisticIndex: number | null;
   replayOpenIndices: Set<number>;
   replaySymbols: Map<number, string>;
@@ -510,31 +595,61 @@ function Board({
           const symbol = serverSymbol ?? replaySymbol;
           const flipped = serverSymbol !== null || replayOpenIndices.has(i) || i === optimisticIndex;
           const matchedBy = view.revealedBy[i];
-          const tintClass = matchedBy === 1 ? "jodi-matched-p1" : matchedBy === 2 ? "jodi-matched-p2" : "";
-          const isFaceDisabled = disabled || flipped;
           return (
-            <button
+            <Card
               key={i}
-              onClick={() => onFlip(i)}
-              disabled={isFaceDisabled}
-              aria-label={symbol && flipped ? JODI_LABELS[symbol] ?? symbol : `Face-down card ${i + 1}`}
-              className="jodi-card aspect-square"
-            >
-              <div className={`jodi-card-inner ${flipped ? "jodi-flipped" : ""} ${glowIndices.has(i) ? "jodi-glow-pulse" : ""}`}>
-                <div className="jodi-card-face jodi-card-face-back" aria-hidden="true">
-                  <span className="w-2.5 h-2.5 rounded-full bg-current opacity-40" />
-                </div>
-                <div className={`jodi-card-face jodi-card-face-front ${tintClass}`}>
-                  {symbol && <JodiIcon symbol={symbol} />}
-                </div>
-              </div>
-            </button>
+              index={i}
+              symbol={symbol}
+              flipped={flipped}
+              matchedBy={matchedBy}
+              glowing={glowIndices.has(i)}
+              onFlip={onFlip}
+              disabled={disabled || flipped}
+            />
           );
         })}
       </div>
     </div>
   );
 }
+
+// Memoized so a broadcast that only changes a couple of cards only
+// re-renders those cards' DOM, not all 48 on every state push.
+const Card = memo(function Card({
+  index,
+  symbol,
+  flipped,
+  matchedBy,
+  glowing,
+  onFlip,
+  disabled,
+}: {
+  index: number;
+  symbol: string | null;
+  flipped: boolean;
+  matchedBy: 1 | 2 | null;
+  glowing: boolean;
+  onFlip: (index: number) => void;
+  disabled: boolean;
+}) {
+  const tintClass = matchedBy === 1 ? "jodi-matched-p1" : matchedBy === 2 ? "jodi-matched-p2" : "";
+  const handleClick = useMemo(() => () => onFlip(index), [onFlip, index]);
+  return (
+    <button
+      onClick={handleClick}
+      disabled={disabled}
+      aria-label={symbol && flipped ? JODI_LABELS[symbol] ?? symbol : `Face-down card ${index + 1}`}
+      className="jodi-card aspect-square"
+    >
+      <div className={`jodi-card-inner ${flipped ? "jodi-flipped" : ""} ${glowing ? "jodi-glow-pulse" : ""}`}>
+        <div className="jodi-card-face jodi-card-face-back" aria-hidden="true">
+          <span className="w-2.5 h-2.5 rounded-full bg-current opacity-40" />
+        </div>
+        <div className={`jodi-card-face jodi-card-face-front ${tintClass}`}>{symbol && <JodiIcon symbol={symbol} />}</div>
+      </div>
+    </button>
+  );
+});
 
 function ReplayIcon() {
   return (

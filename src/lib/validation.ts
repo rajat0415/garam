@@ -74,5 +74,12 @@ export const jodiEnterSchema = z.object({
 });
 
 export const jodiFlipSchema = z.object({
-  index: z.number().int().min(0).max(47),
+  position: z.number().int().min(0).max(47),
+  // Lets the HTTP fallback route dedupe against a flip the WebSocket path
+  // already applied (or vice versa) -- see submitFlip's seenMoveIds.
+  moveId: z.string().min(1).max(64),
+  // The room version the client had on screen when it sent this flip --
+  // lets the room reject a flip based on stale client state instead of
+  // silently applying it against board state the client hasn't seen yet.
+  version: z.number().int().min(0).optional(),
 });

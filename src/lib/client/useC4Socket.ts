@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { C4RoomView } from "@/lib/engine/c4Rooms";
+import { pushSample, median, percentile95 } from "./liveSocketMath";
 
 export interface C4DebugStats {
   pingMedianMs: number | null;
@@ -15,26 +16,6 @@ interface UseC4SocketResult {
   /** Returns true if the move was sent over the socket; false means the caller should fall back to an HTTP POST. */
   sendMove: (col: number, moveId: string) => boolean;
   debugStats: C4DebugStats;
-}
-
-const SAMPLE_WINDOW = 40;
-
-function pushSample(samples: number[], value: number): number[] {
-  const next = [...samples, value];
-  return next.length > SAMPLE_WINDOW ? next.slice(next.length - SAMPLE_WINDOW) : next;
-}
-
-function median(values: number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
-}
-
-function percentile95(values: number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(0.95 * sorted.length) - 1));
-  return sorted[idx];
 }
 
 /**

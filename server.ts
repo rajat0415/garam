@@ -6,6 +6,14 @@ import { WebSocketServer, WebSocket } from "ws";
 import { getDb } from "./src/lib/db/client";
 import { verifySignedId } from "./src/lib/auth/ids";
 import { attachSocket, detachSocket, submitMove, registryInstanceId, flushAllRooms } from "./src/lib/engine/c4Rooms";
+import {
+  attachSocket as attachJodiSocket,
+  detachSocket as detachJodiSocket,
+  submitFlip,
+  ackReplay,
+  registryInstanceId as jodiRegistryInstanceId,
+  flushAllRooms as flushAllJodiRooms,
+} from "./src/lib/engine/jodiRooms";
 
 // The `next()` programmatic API (unlike the `next start` CLI it replaces)
 // does not load .env.local on its own -- this is the documented fix for
@@ -20,13 +28,14 @@ loadEnvConfig(process.cwd());
  *
  * Two different live-play designs share this one socket server, on the same
  * `/ws` path, distinguished by the room-key prefix:
- *  - "garam:<groupId>" and "jodi:<gameId>" are a pure wake-up signal (see
- *    useLiveSignal.ts): a bare "update" message just tells the client to
- *    re-run its existing poll/fetch. Driven by MongoDB Change Streams.
- *  - "c4:<gameId>" carries the actual game state. The in-memory room (see
- *    c4Rooms.ts) is the live source of truth; Mongo is a durability record
- *    written after the fact, not read on the hot path. See CLAUDE.md's
- *    "Live play (Connect 4)" section for the full design rationale.
+ *  - "garam:<groupId>" is a pure wake-up signal (see useLiveSignal.ts): a bare
+ *    "update" message just tells the client to re-run its existing
+ *    poll/fetch. Driven by MongoDB Change Streams.
+ *  - "c4:<gameId>" and "jodi:<gameId>" carry the actual game state. The
+ *    in-memory room (see c4Rooms.ts / jodiRooms.ts) is the live source of
+ *    truth; Mongo is a durability record written after the fact, not read on
+ *    the hot path. See CLAUDE.md's "Live push" section for the full design
+ *    rationale.
  */
 
 const dev = process.env.NODE_ENV !== "production";
@@ -47,7 +56,6 @@ function broadcast(room: Room): void {
 
 function roomForChange(collectionName: string, documentKey: { _id: unknown }, fullDocument: Record<string, unknown> | null): Room | null {
   const id = String(documentKey._id);
-  if (collectionName === "jodiGames") return `jodi:${id}`;
   if (collectionName === "cores") return `garam:${id}`;
   if (collectionName === "players" || collectionName === "holds" || collectionName === "passLinks") {
     const groupId = fullDocument?.groupId;
@@ -60,9 +68,10 @@ function roomForChange(collectionName: string, documentKey: { _id: unknown }, fu
  * One change stream per collection (not a single db-level watch()) --
  * collection-level change streams are the most broadly supported form on
  * Atlas shared/free tiers. Each stream independently retries on error, since
- * a dropped stream shouldn't take the others down with it. c4Games is
- * deliberately not in this list anymore -- Connect4 state lives in memory
- * now (see c4Rooms.ts) and pushes its own state directly, not through Mongo.
+ * a dropped stream shouldn't take the others down with it. Neither c4Games
+ * nor jodiGames is in this list anymore -- both live in memory now (see
+ * c4Rooms.ts / jodiRooms.ts) and push their own state directly, not through
+ * Mongo.
  */
 async function watchCollection(collectionName: string): Promise<void> {
   const db = await getDb();
@@ -112,6 +121,7 @@ app.prepare().then(() => {
 
   const wss = new WebSocketServer({ server, path: "/ws" });
   console.log(`[c4Rooms] registry instance ${registryInstanceId()} (server.ts)`);
+  console.log(`[jodiRooms] registry instance ${jodiRegistryInstanceId()} (server.ts)`);
 
   wss.on("connection", (socket, req) => {
     const { query } = parse(req.url ?? "", true);
@@ -123,6 +133,11 @@ app.prepare().then(() => {
 
     if (room.startsWith("c4:")) {
       void handleC4Connection(room.slice(3), socket, req);
+      return;
+    }
+
+    if (room.startsWith("jodi:")) {
+      void handleJodiConnection(room.slice(5), socket, req);
       return;
     }
 
@@ -184,7 +199,63 @@ app.prepare().then(() => {
     });
   }
 
-  for (const collectionName of ["jodiGames", "cores", "players", "holds", "passLinks"]) {
+  async function handleJodiConnection(gameId: string, socket: WebSocket, req: import("node:http").IncomingMessage): Promise<void> {
+    if (!originIsAllowed(req)) {
+      socket.close(4003, "bad_origin");
+      return;
+    }
+    const userId = verifySignedId(readCookie(req.headers.cookie, "garam_user"));
+    if (!userId) {
+      socket.close(4001, "unauthenticated");
+      return;
+    }
+
+    const joined = await attachJodiSocket(gameId, userId, socket);
+    if (!joined.ok) {
+      socket.close(4004, "not_a_player");
+      return;
+    }
+    // attachJodiSocket already broadcast this room's state to every connected
+    // socket, including this new one -- covers both the very first load and
+    // a reconnect, so there's no separate "send initial state" step needed.
+
+    socket.on("message", (raw) => {
+      let msg: unknown;
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== "object") return;
+      const data = msg as Record<string, unknown>;
+
+      if (data.type === "ping" && typeof data.t === "number") {
+        socket.send(JSON.stringify({ type: "pong", t: data.t, serverNow: Date.now() }));
+        return;
+      }
+
+      if (data.type === "flip" && typeof data.position === "number" && typeof data.moveId === "string") {
+        const moveId = data.moveId;
+        const version = typeof data.version === "number" ? data.version : undefined;
+        void submitFlip(gameId, { userId, position: data.position, moveId, version }).then((result) => {
+          if (!result.ok && socket.readyState === socket.OPEN) {
+            socket.send(JSON.stringify({ type: "flipRejected", moveId, reason: result.reason }));
+          }
+        });
+        return;
+      }
+
+      if (data.type === "replayAck" && typeof data.upTo === "number") {
+        void ackReplay(gameId, userId, data.upTo);
+      }
+    });
+
+    socket.on("close", () => {
+      detachJodiSocket(gameId, userId, socket);
+    });
+  }
+
+  for (const collectionName of ["cores", "players", "holds", "passLinks"]) {
     watchCollection(collectionName);
   }
 
@@ -194,11 +265,11 @@ app.prepare().then(() => {
 });
 
 // Render sends SIGTERM before killing the instance (a deploy, a restart) --
-// every in-flight Connect4 save must actually land in Mongo first, or a move
-// made in the final seconds before a restart could be silently lost.
+// every in-flight Connect4/Jodi save must actually land in Mongo first, or a
+// move/flip made in the final seconds before a restart could be silently lost.
 process.on("SIGTERM", () => {
-  console.log("[server] SIGTERM received, flushing Connect4 room saves...");
-  flushAllRooms()
+  console.log("[server] SIGTERM received, flushing Connect4 + Jodi room saves...");
+  Promise.all([flushAllRooms(), flushAllJodiRooms()])
     .catch((err) => console.error("[server] error flushing rooms on SIGTERM", err))
     .finally(() => process.exit(0));
 });

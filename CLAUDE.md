@@ -178,18 +178,23 @@ loads with no area dependency at all.
   `w=majority` in the Atlas connection string, every heartbeat write had been
   paying a full majority-write-concern round trip on literally every 1-2s poll
   from every active player; throttling the write to once per
-  `presenceHeartbeatMinIntervalMs` cuts that write volume ~5x. Jodi's own
-  `touchPresence` (`src/lib/engine/jodi.ts`) uses the identical throttled-filter
-  shape, same reasoning. Verified live: back-to-back polls 0.4s apart only
-  updated `lastSeenAt` on the first one.
+  `presenceHeartbeatMinIntervalMs` cuts that write volume ~5x. (Jodi no
+  longer has its own `touchPresence` — once it moved to the same in-memory
+  live-room design as Connect4, presence became socket-driven there too; see
+  "Live push".) Verified live: back-to-back polls 0.4s apart only updated
+  `lastSeenAt` on the first one.
 
-## Jodi (memory match — built, all phases J1–J6 done)
+## Jodi (memory match — built, all phases J1–J6 done, later moved to the same live in-memory design as Connect4 — see "Live push")
 Built as its own set of phases (J1–J6), separate from GARAM's phases below,
 since it's a whole new game added after GARAM and Connect 4 were both already
 live. Supabase Realtime (push notifications for live play) was in the user's
-original spec but explicitly dropped by user decision — Jodi ships on
-polling only (`GARAM_CONFIG.jodiPollMs`, 2s), the same pattern Connect4
-already uses, and the polling fallback the spec itself calls for anyway.
+original spec but explicitly dropped by user decision; Jodi originally shipped
+on DB-backed polling/Change-Stream push like GARAM, then was rebuilt by
+explicit user decision to run as an in-memory live room exactly like
+Connect4's (`src/lib/engine/jodiRooms.ts`) — see "Live push" below for that
+design. The J1/J5 rules-engine and bot sections below are unchanged by that
+rebuild (the room engine calls the same pure functions); the J2/J3 sections
+describe the original DB-first design and are superseded by "Live push".
 - **J1 — rules engine:** `src/lib/rules/jodi.ts` — pure, DB-free board and
   turn logic. `JODI_SYMBOLS` is the canonical 24-symbol id list (doubles as
   the SVG asset name and screen-reader label once a card is flipped, J4).
@@ -211,32 +216,20 @@ already uses, and the polling fallback the spec itself calls for anyway.
   extra-taps-ignored, final-score-sums-to-24, draws at 12-12, the 24h rule at
   and below its 5-pair threshold, rematch alternation) and `jodiBot.test.ts`
   (memory capacity/forgetting, known-pair play, never using unwitnessed cards).
-- **J2 — matchmaking, API, fairness:** `src/lib/engine/jodi.ts`, same global
-  get-or-create matchmaking spirit as Connect4 (`findOrJoinJodiGame` — see
-  "Location" above), atomic `findOneAndUpdate`s filtered on `version` (same optimistic-concurrency
-  pattern as `C4GameDoc.version`). `/api/jodi/enter`, `/api/jodi/[gameId]`
-  (view), `/api/jodi/[gameId]/flip`, `/api/jodi/[gameId]/end`,
-  `/api/jodi/[gameId]/rematch`. Fairness: `getJodiView`'s `board` array is
-  `null` for every index that isn't currently revealed or open — the real
-  48-symbol `board` never leaves the server whole. `resolveJodiGame` is the
-  lazy per-read/action resolver (mismatch auto-flip-back, 24h forfeit, and
-  driving the bot's own turn -- see J5), same no-cron spirit as everything
-  else here.
-- **J3 — replay-on-return:** `JodiGameDoc.flipLog` (every flip, in order) plus
-  a per-player `seenFlipCount`. `getJodiView`'s `pendingReplay` is
-  `flipLog.slice(me.seenFlipCount)`, **including the symbol** for every
-  entry (even a since-hidden mismatch) — safe because, by the time a player
-  returns, that flip already happened live in front of the opponent and
-  would have been visible to this player too had they been online; the only
-  thing that must never leak is a card nobody has flipped yet. A present
-  player's `seenFlipCount` auto-advances every time someone flips (in
-  `attemptFlip`, for the mover and for anyone whose `lastSeenAt` is still
-  within the normal online window) so a player who was live for a flip is
-  never shown a "replay" of it — only a player who'd actually gone stale
-  falls behind and gets the catch-up sequence on return. `JodiClient.tsx`
-  plays the backlog back locally (one flip at a time, mismatches flipping
-  back after ~1s) before `POST .../replay-ack` unblocks their own next move;
-  a "Watch again" option re-runs the same snapshot.
+- **J2 — matchmaking, API, fairness (original DB-first design, since
+  superseded by the in-memory room — see "Live push"):** `src/lib/engine/jodi.ts`
+  still owns matchmaking (`findOrJoinJodiGame` — same global get-or-create
+  spirit as Connect4, see "Location" above) and rematch, but live gameplay
+  itself (flips, fairness masking, the mismatch/24h timers, the bot's turn)
+  now runs in `src/lib/engine/jodiRooms.ts`'s in-memory room, not here — see
+  "Live push" for the current design.
+- **J3 — replay-on-return (original design; the confirmation-based protocol
+  it was rebuilt into is documented under "Live push"):** the original shape
+  was `JodiGameDoc.flipLog` plus a per-player `seenFlipCount`, with the
+  client's replay-ack sent once after playing the whole backlog. The
+  in-memory rebuild changed this to an incremental, confirmation-based
+  contract (the client acks after each individual replay step it actually
+  shows, not after sending) — see "Live push" for the current contract.
 - **J4 — visuals:** `src/components/jodi/JodiIcons.tsx` — 24 original,
   bold line-art SVGs (not copied art), one per `JODI_SYMBOLS` id, varied in
   silhouette (not just color) so they're distinguishable without relying on
@@ -247,22 +240,22 @@ already uses, and the polling fallback the spec itself calls for anyway.
   fallback that swaps the 3D rotation for a plain opacity cross-fade, per the
   spec. Same satin-dark palette/fonts as Connect4/home, scoped to `/jodi` via
   `src/app/jodi/layout.tsx` (same wrapper-div pattern as `c4/layout.tsx`).
-- **J5 — computer opponent:** `src/lib/rules/jodiBot.ts`. `JodiBotMemory`
-  only ever contains cards the bot has actually witnessed get flipped
-  (its own flips and the human's, via `botWitnessCard` in `attemptFlip`),
-  capped at `JODI_BOT_CAPACITY` entries (easy 8, medium 20, hard 48 ≈
-  perfect memory) — oldest forgotten first. `chooseJodiBotFlip` plays a
-  known match if one card is already open, else a known pair, else explores
-  a card it hasn't seen (never peeking at the real board). A `vsComputer`
-  match is a solo match (`findOrJoinJodiGame({vsComputer: true, botDifficulty})`);
-  `resolveJodiGame` drives the bot's own turn(s) synchronously via
-  `runBotTurn` the moment it becomes its turn (on the human's next
-  poll/action), reusing its own ~1.2s mismatch delay before the turn
-  actually passes back. Bot matches never credit `jodiWins/jodiLosses/
-  jodiDraws/jodiPoints` (`creditJodiResult` returns early for
-  `vsComputer` games) — no real second player to credit, and it would
-  otherwise be free-farmable leaderboard points against a memory-capped
-  opponent.
+- **J5 — computer opponent:** `src/lib/rules/jodiBot.ts`, unchanged by the
+  in-memory rebuild. `JodiBotMemory` only ever contains cards the bot has
+  actually witnessed get flipped (its own flips and the human's, via
+  `botWitnessCard`, now called from `jodiRooms.ts`'s `doFlip`), capped at
+  `JODI_BOT_CAPACITY` entries (easy 8, medium 20, hard 48 ≈ perfect memory)
+  — oldest forgotten first. `chooseJodiBotFlip` plays a known match if one
+  card is already open, else a known pair, else explores a card it hasn't
+  seen (never peeking at the real board). A `vsComputer` match is a solo
+  match (`findOrJoinJodiGame({vsComputer: true, botDifficulty})`); the bot's
+  own turn now runs inside the room (`scheduleBotMoveIfNeeded`/`runBotMove`
+  in `jodiRooms.ts`) with a short randomized natural pause instead of
+  resolving synchronously on the human's next poll — see "Live push". Bot
+  matches never credit `jodiWins/jodiLosses/jodiDraws/jodiPoints`
+  (`creditJodiResult` returns early for `vsComputer` games) — no real second
+  player to credit, and it would otherwise be free-farmable leaderboard
+  points against a memory-capped opponent.
 - **J6 — leaderboard + docs + verification:** `jodiWins`/`jodiLosses`/
   `jodiDraws`/`jodiPoints` on the account (`GARAM_CONFIG.jodiPoints`: win 10 /
   draw 5 / loss 2 — intentionally a different scale from Connect4's 3/1/0,
@@ -296,8 +289,12 @@ randomness but not the real cost: Connect4 moves were still going through three 
 (`touchPresence`, `resolvePresence`, `findOneAndUpdate`) on every single move, each paying a full network round trip
 to Atlas. That was survivable when Render and Atlas were in the same region, but became the dominant cost once the
 Render service and the Mumbai Atlas cluster ended up on opposite sides of the world (~250-300ms each way) — measured
-live at 700-2000ms per move. Connect4 (and only Connect4, by explicit user decision; Jodi and GARAM are unchanged)
-was rebuilt so the DB is no longer on the move's critical path at all:
+live at 700-2000ms per move. Connect4 was rebuilt first (by explicit user decision, Jodi and GARAM were left for
+later) so the DB is no longer on the move's critical path at all; Jodi was then rebuilt the same way, explicitly
+reusing Connect4's room/socket/save-queue/version/`?debug=1` machinery through a shared module rather than
+duplicating it (see "Jodi's live room" below). GARAM remains DB-backed with Change Stream push — its own hold/pass
+flow doesn't have Connect4/Jodi's per-move latency problem (holds are seconds-long, not sub-second), so it wasn't in
+scope for either rebuild.
 
 - **Connect4's live match state now lives in server memory** (`src/lib/engine/c4Rooms.ts`), one room per active
   game, loaded from Mongo the first time either player connects. A move arrives over the WebSocket
@@ -344,21 +341,83 @@ was rebuilt so the DB is no longer on the move's critical path at all:
   the move's WebSocket frame hit the wire) and the DB still showed the move's final state after the process exited;
   after restarting, the room reloaded from that exact state and gameplay continued correctly (next move, correct
   turn, correct version).
-- **Jodi and GARAM are unchanged** — both still DB-backed with Change Stream push (`cores`, `players`, `holds`,
-  `passLinks`, `jodiGames` — `c4Games` was removed from `server.ts`'s change-stream watcher list since Connect4 no
-  longer uses it) and the bare wake-up-signal hook (`useLiveSignal.ts`), at the relaxed 2-3s fallback poll intervals
-  from the first push migration. This in-memory rebuild is Connect4-only, by explicit user decision, pending the same
-  treatment for Jodi later.
-- **This design runs one server instance only** — the room registry and its sockets are process-local. A second
+- **GARAM is unchanged** — still DB-backed with Change Stream push (`cores`, `players`, `holds`, `passLinks`) and the
+  bare wake-up-signal hook (`useLiveSignal.ts`). Neither `c4Games` nor `jodiGames` is in that change-stream watcher
+  list anymore (both were removed once their games pushed their own live state directly) — `server.ts`'s watcher now
+  only covers `cores`/`players`/`holds`/`passLinks`.
+- **Shared plumbing lives in one module, not copied into each game's engine** — `src/lib/engine/liveRoomShared.ts`
+  (`createRegistry`/`registryInstanceIdFor` for the `globalThis`-backed room map, `saveWithRetry` for the
+  retry/backoff save queue, `chainMutex` for one-at-a-time room-mutation chaining) is imported by both
+  `c4Rooms.ts` and `jodiRooms.ts`. Likewise `src/lib/client/liveSocketMath.ts` (the ping/median/p95 sample math)
+  is imported by both `useC4Socket.ts` and `useJodiSocket.ts`. This was an explicit requirement when Jodi was
+  rebuilt: reuse Connect4's room/socket/save-queue/version/`?debug=1` design through one shared module, not two
+  copies of the same logic — and Connect4 itself was mechanically refactored onto the shared module as part of
+  that work, verified behavior-identical (full `tsc`/lint/vitest/build pass, plus a fresh live two-socket smoke
+  test) before Jodi's own room was built on top of it.
+- **This design runs one server instance only** — the room registries and their sockets are process-local. A second
   instance would each think it alone owns a room and double-write; if this app ever needs more than one Render
   instance, the room/broadcast layer needs a shared backing (e.g. a pub/sub) first.
 - **Measured** (local, same-process loopback — isolates the mechanism's own overhead from the Render↔Atlas network
-  distance that motivated this rebuild): a move's broadcast reaches both players in ~6-8ms end to end, server-side
-  processing (`serverMs` in each pushed state, shown live via `?debug=1` on `/c4/[gameId]`) is ~1ms — both far inside
-  the "under 10ms server-side, move-to-opponent within ~50ms of network time" targets. The real win is structural,
-  not just the local number: a move no longer pays *any* Render↔Atlas round trip before the opponent sees it, so the
-  Oregon↔Mumbai distance that was adding 700-2000ms per move under the old DB-per-move design no longer touches the
-  critical path at all.
+  distance that motivated this rebuild): a Connect4 move's broadcast reaches both players in ~6-8ms end to end,
+  server-side processing (`serverMs` in each pushed state, shown live via `?debug=1` on `/c4/[gameId]`) is ~1ms.
+  Jodi's own `?debug=1` panel (`/jodi/[gameId]`) measures the same way and lands in the same range: ping
+  median/p95 ~1ms/~3ms, flip-to-opponent median/p95 ~0.5ms/~1.5ms over a full 24-pair match, server-side
+  `serverMs` ~0-1ms — both comfortably inside the "under 10ms server-side, move/flip-to-opponent within ~50ms of
+  network time" targets. The real win is structural, not just the local number: a move or flip no longer pays
+  *any* Render↔Atlas round trip before the opponent sees it, so the Oregon↔Mumbai distance that was adding
+  700-2000ms per move/flip under the old DB-per-action design no longer touches the critical path at all.
+
+## Jodi's live room (same design as Connect4's, built second, reusing the shared module above)
+`src/lib/engine/jodiRooms.ts` mirrors `c4Rooms.ts`'s shape (one in-memory room per active match, loaded from Mongo
+on first connect, broadcast-then-persist-via-queue, `globalThis`-backed registry, one writer through the room for
+every path including the HTTP fallback, end game, rematch, and account deletion) but with Jodi-specific mechanics
+layered on top, since Jodi's rules aren't Connect4's:
+- **Two-step flip broadcast.** A flip's first card is applied and broadcast immediately, *before* the second card
+  is even requested (`doFlip` runs once per flip, not once per pair) — the spec requires the first card to appear
+  on both screens without waiting on the second.
+- **A real mismatch timer, not a lazy-on-read one.** A genuine mismatch sets `room.pendingMismatchAt` and schedules
+  a real `setTimeout` (`GARAM_CONFIG.jodiMismatchDelayMs`, 1.2s) that hides the pair and passes the turn on its own
+  — no poll or action has to land for it to resolve, unlike the room-engine-free design's lazy
+  `resolveJodiMismatch`. Every flip is rejected with `pending_mismatch` while it's pending.
+- **Self-healing across a restart.** If the server restarts mid-mismatch (or mid-24h-timeout), `finishOverdueOnLoad`
+  resolves whichever is overdue the moment the room loads back from Mongo, then reschedules both timers fresh — a
+  match can never get stuck waiting on a timer that died with the old process. Verified live: a mismatch forced to
+  300ms into its 1.2s window, then `SIGTERM` sent and the process restarted; on reload the pair was already hidden
+  and the turn already passed, and gameplay continued correctly.
+- **No disconnect-forfeit timer at all** (Jodi's own away rule, kept from the original design): closing the tab
+  never forfeits a Jodi match, only the 24h stuck-turn rule does (`scheduleTurnDeadlineTimer`/`applyTurnTimeout`,
+  also self-healing on load the same way). Verified live: a full disconnect left the match `status: "active"`
+  indefinitely; a reconnect resumed with the live open-card state intact.
+- **The computer opponent runs inside the room**, not driven by the human's next poll. `scheduleBotMoveIfNeeded`/
+  `runBotMove` call the same unchanged `chooseJodiBotFlip`/`botWitnessCard` from `rules/jodiBot.ts` through the
+  same `doFlip` a human flip goes through (one code path, nothing bot-special duplicated), after a short
+  randomized pause (`GARAM_CONFIG.jodiBotMoveDelayMs`, 500-900ms) so it doesn't feel instant — and it pauses
+  itself whenever the human isn't currently connected, resuming on reconnect. Verified live: a full 24-pair match
+  against the bot completed correctly, crediting zero points (bot matches never credit, same as before), with a
+  rematch afterward creating a fresh active game.
+- **Replay-ack is now incremental and confirmation-based**, not "ack everything after showing the backlog." A
+  disconnected player's `seenFlipCount` falls behind while they're away (a connected player's advances immediately
+  on every flip, same as before); on reconnect, `JodiRoomView.yourSeenFlipCount` lets the client compute an
+  absolute position as it plays its `pendingReplay` backlog back one step at a time, sending
+  `{type:"replayAck", upTo}` (or the HTTP fallback `POST .../replay-ack`) after each individual step is actually
+  shown — sending alone never counts as seen, only a displayed step does. `ackReplay` clamps monotonically so a
+  stale/duplicate ack can't move a player's position backward. Verified live: a player disconnected, the other
+  played a match and a mismatch while they were away, the returning player received the correct backlog and its
+  acks landed exactly once each, in order.
+- **Fairness is checked the same way as before**: `buildView`'s `board` array masks every index that isn't
+  currently revealed-matched or open this turn as `null`, in every broadcast, HTTP response, and `?debug=1` read —
+  verified live across a full human-vs-human match and a full bot match (every WebSocket message scanned, zero
+  leaks in either).
+- **The save queue survives a simulated outage.** Verified live: Mongo's write methods were patched to reject for
+  several seconds while flips kept being applied and broadcast with no added delay (sub-millisecond, DB failure
+  never touches the in-memory path); once writes were restored, the retry queue drained and the DB caught up to
+  the room's exact version with no flip-log entry lost.
+- **Client side** (`src/lib/client/useJodiSocket.ts`, used only by `JodiClient.tsx`): same shape as Connect4's
+  socket hook (pushed state applied directly, no refetch step, 3s poll fallback only while the socket is down).
+  `JodiClient.tsx` itself was rewritten so only the cards whose own flip/matched/glow state actually changed
+  re-render on a broadcast — a memoized `Card` component plus a ref-based stable `handleFlip` callback (assigned
+  in a bodyless `useEffect`, never during render, to avoid reading refs at render time) so `onFlip`'s identity
+  never changes and doesn't defeat the memoization.
 
 ## Rules (source of truth — do not drift from these without asking)
 

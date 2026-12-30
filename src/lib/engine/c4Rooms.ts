@@ -3,6 +3,7 @@ import { c4GamesCol } from "@/lib/db/collections";
 import { dropPiece, findWinningLine, isBoardFull } from "@/lib/rules/connect4";
 import { GARAM_CONFIG } from "@/lib/config";
 import { creditC4Result } from "./connect4";
+import { createRegistry, registryInstanceIdFor, saveWithRetry, chainMutex } from "./liveRoomShared";
 import type { C4Cell, C4GameDoc, C4Status } from "@/types/domain";
 
 /**
@@ -70,25 +71,13 @@ export type C4MoveResult =
 
 export type C4JoinResult = { ok: true; room: C4RoomState; slot: 1 | 2 } | { ok: false };
 
-const SAVE_RETRY_DELAYS_MS = [250, 1000, 3000, 8000];
-
-// Kept on globalThis, not a plain module-level variable: Next's bundler gives
-// route handlers their own copy of this module's webpack instance, separate
-// from the one `tsx` loads directly for server.ts. Two separate `Map`
-// instances would mean the WebSocket path and the HTTP-fallback path could
-// each think they're the only writer -- globalThis is the one thing actually
-// shared by every module system in this single Node process.
 function registry(): Map<string, C4RoomState> {
-  const g = globalThis as unknown as { __garamC4Rooms?: Map<string, C4RoomState> };
-  if (!g.__garamC4Rooms) g.__garamC4Rooms = new Map();
-  return g.__garamC4Rooms;
+  return createRegistry<C4RoomState>("__garamC4Rooms");
 }
 
 /** Logged once per process from both entry points during verification, to prove they share one registry. */
 export function registryInstanceId(): string {
-  const g = globalThis as unknown as { __garamC4RoomsId?: string };
-  if (!g.__garamC4RoomsId) g.__garamC4RoomsId = Math.random().toString(36).slice(2);
-  return g.__garamC4RoomsId;
+  return registryInstanceIdFor("__garamC4Rooms");
 }
 
 const loading = new Map<string, Promise<C4RoomState | null>>();
@@ -198,44 +187,37 @@ function snapshotFor(room: C4RoomState) {
   };
 }
 
-async function persistWithRetry(
-  gameId: string,
-  snapshot: ReturnType<typeof snapshotFor>,
-  attempt = 0,
-): Promise<void> {
-  try {
-    const games = await c4GamesCol();
-    if (snapshot.status === "won" || snapshot.status === "draw" || snapshot.status === "abandoned") {
-      // Filtered on "not already terminal in the DB" so crediting happens
-      // exactly once even if this save is retried after a partial failure,
-      // or the process restarts mid-save -- same atomic-transition pattern
-      // as every other state change in this app (see CLAUDE.md's
-      // "Technical invariants").
-      const updated = await games.findOneAndUpdate(
-        { _id: gameId, status: { $nin: ["won", "draw", "abandoned"] } },
-        { $set: { ...snapshot, updatedAt: new Date() } },
-        { returnDocument: "after" },
-      );
-      if (updated) {
-        await creditC4Result(updated);
-      } else {
-        await games.updateOne({ _id: gameId }, { $set: { ...snapshot, updatedAt: new Date() } });
-      }
+async function persistOnce(gameId: string, snapshot: ReturnType<typeof snapshotFor>): Promise<void> {
+  const games = await c4GamesCol();
+  if (snapshot.status === "won" || snapshot.status === "draw" || snapshot.status === "abandoned") {
+    // Filtered on "not already terminal in the DB" so crediting happens
+    // exactly once even if this save is retried after a partial failure,
+    // or the process restarts mid-save -- same atomic-transition pattern
+    // as every other state change in this app (see CLAUDE.md's
+    // "Technical invariants").
+    const updated = await games.findOneAndUpdate(
+      { _id: gameId, status: { $nin: ["won", "draw", "abandoned"] } },
+      { $set: { ...snapshot, updatedAt: new Date() } },
+      { returnDocument: "after" },
+    );
+    if (updated) {
+      await creditC4Result(updated);
     } else {
       await games.updateOne({ _id: gameId }, { $set: { ...snapshot, updatedAt: new Date() } });
     }
-  } catch (err) {
-    if (attempt < SAVE_RETRY_DELAYS_MS.length) {
-      await new Promise((resolve) => setTimeout(resolve, SAVE_RETRY_DELAYS_MS[attempt]));
-      return persistWithRetry(gameId, snapshot, attempt + 1);
-    }
-    console.error(`[c4Rooms] save permanently failed for game ${gameId} version ${snapshot.version}`, err);
+  } else {
+    await games.updateOne({ _id: gameId }, { $set: { ...snapshot, updatedAt: new Date() } });
   }
 }
 
 function queueSave(room: C4RoomState): void {
   const snapshot = snapshotFor(room);
-  room.saveChain = room.saveChain.then(() => persistWithRetry(room.gameId, snapshot));
+  room.saveChain = room.saveChain.then(() =>
+    saveWithRetry(
+      () => persistOnce(room.gameId, snapshot),
+      (err) => console.error(`[c4Rooms] save permanently failed for game ${room.gameId} version ${snapshot.version}`, err),
+    ),
+  );
 }
 
 /** Everyone connected to a room gets their own view (yourSlot differs), sent right after any state change. */
@@ -345,12 +327,9 @@ export async function submitMove(gameId: string, opts: { userId: string; col: nu
   const room = await getOrLoadRoom(gameId);
   if (!room) return { ok: false, reason: "not_found" };
 
-  const task = room.mutex.then(() => doSubmitMove(room, opts));
-  room.mutex = task.then(
-    () => undefined,
-    () => undefined,
-  );
-  return task;
+  const { result, next } = chainMutex(room.mutex, () => doSubmitMove(room, opts));
+  room.mutex = next;
+  return result;
 }
 
 export type C4EndResult = { ok: true } | { ok: false; reason: "not_found" | "not_a_player" };
@@ -360,7 +339,7 @@ export async function endRoomGame(gameId: string, userId: string): Promise<C4End
   const room = await getOrLoadRoom(gameId);
   if (!room) return { ok: false, reason: "not_found" };
 
-  const task = room.mutex.then(async () => {
+  const { result, next } = chainMutex(room.mutex, async () => {
     const player = room.players.find((p) => p.userId === userId);
     if (!player) return { ok: false as const, reason: "not_a_player" as const };
 
@@ -383,15 +362,12 @@ export async function endRoomGame(gameId: string, userId: string): Promise<C4End
 
     return { ok: true as const };
   });
-  room.mutex = task.then(
-    () => undefined,
-    () => undefined,
-  );
-  return task;
+  room.mutex = next;
+  return result;
 }
 
 async function forfeitByDisconnect(room: C4RoomState, userId: string): Promise<void> {
-  const task = room.mutex.then(() => {
+  const { result, next } = chainMutex(room.mutex, async () => {
     if (room.status !== "active") return;
     const player = room.players.find((p) => p.userId === userId);
     if (!player || player.socket) return; // reconnected before the grace period ran out
@@ -403,11 +379,8 @@ async function forfeitByDisconnect(room: C4RoomState, userId: string): Promise<v
     broadcastRoom(room);
     queueSave(room);
   });
-  room.mutex = task.then(
-    () => undefined,
-    () => undefined,
-  );
-  await task;
+  room.mutex = next;
+  await result;
 }
 
 /** Called on WS connect (and HTTP requests from a signed-in player) -- verifies membership and attaches the socket. */
