@@ -486,7 +486,17 @@ function Board({
               <div
                 key={row}
                 onAnimationEnd={() => isDropping && setDropCell(null)}
-                style={isDropping ? ({ "--drop-distance": `${-(row + 1) * CELL_PX}px` } as React.CSSProperties) : undefined}
+                style={
+                  isDropping
+                    ? ({
+                        "--drop-distance": `${-(row + 1) * CELL_PX}px`,
+                        // Deeper rows fall farther, so they get more time --
+                        // a piece landing at the bottom shouldn't travel at
+                        // the same visual speed as one landing near the top.
+                        "--drop-duration": `${380 + row * 42}ms`,
+                      } as React.CSSProperties)
+                    : undefined
+                }
                 className={`relative w-12 h-12 rounded-full ${cell === 0 ? "c4-board-well" : cell === 1 ? "c4-disc c4-disc-p1" : "c4-disc c4-disc-p2"} ${
                   isDropping ? "animate-c4-drop" : ""
                 } ${isWinning ? "c4-cell-winning" : ""} ${isLastMove ? "c4-cell-last-move" : ""}`}

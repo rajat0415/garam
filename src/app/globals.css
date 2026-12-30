@@ -7,28 +7,41 @@
   --font-mono: var(--font-geist-mono);
 }
 
-/* Connect 4: a just-dropped piece falls in from above its resting cell,
-   with a small settle bounce at the end. --drop-distance (negative px, set
-   inline per-cell based on row depth) is how far above it starts. */
+/* Connect 4: a just-dropped piece falls in from above its resting cell under
+   gravity (accelerating, not linear), then settles with a soft squash/bounce
+   on impact instead of just overshooting position. --drop-distance (negative
+   px) and --drop-duration (deeper rows fall further, so they get more time)
+   are set inline per-cell based on row depth. Each keyframe sets its own
+   animation-timing-function so the fall itself eases in like a real drop,
+   independent of the bouncier curve used for the settle after it lands. */
 @keyframes c4-drop {
   0% {
-    transform: translateY(var(--drop-distance));
-    opacity: 0.7;
+    transform: translateY(var(--drop-distance)) scaleY(1) scaleX(1);
+    opacity: 0.55;
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  58% {
+    transform: translateY(0) scaleY(1) scaleX(1);
+    opacity: 1;
+    animation-timing-function: ease-out;
   }
   70% {
-    transform: translateY(6px);
-    opacity: 1;
+    transform: translateY(0) scaleY(0.82) scaleX(1.08);
   }
-  85% {
-    transform: translateY(-3px);
+  82% {
+    transform: translateY(-7px) scaleY(1.06) scaleX(0.97);
+  }
+  91% {
+    transform: translateY(1px) scaleY(0.97) scaleX(1.01);
   }
   100% {
-    transform: translateY(0);
+    transform: translateY(0) scaleY(1) scaleX(1);
   }
 }
 
 .animate-c4-drop {
-  animation: c4-drop 0.45s cubic-bezier(0.3, 0.6, 0.35, 1) both;
+  animation: c4-drop var(--drop-duration, 420ms) ease-out both;
+  transform-origin: 50% 85%; /* squash/stretch reads as impact at the bottom of the disc, not its center */
 }
 
 /* The single most-recently dropped piece gets a steady ring so both players
