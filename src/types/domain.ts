@@ -157,7 +157,6 @@ export interface C4GameDoc {
 }
 
 export type JodiStatus = "waiting" | "active" | "won" | "draw" | "abandoned";
-export type JodiBotDifficulty = "easy" | "medium" | "hard";
 export type JodiFlipOutcome = "opened_first" | "opened_second_match" | "opened_second_mismatch";
 
 /** One entry per flip, in order -- the source of truth for "replay every missed flip" on return. */
@@ -168,19 +167,6 @@ export interface JodiFlipLogEntry {
   at: Date;
 }
 
-/**
- * What the bot opponent has personally witnessed get flipped (by either
- * side), capped at `capacity` entries (oldest dropped first) -- the
- * difficulty knob. The bot may only ever use cards it has actually seen
- * here, never the real `board`.
- */
-export interface JodiBotMemory {
-  known: Record<number, string>;
-  /** Insertion order of `known`'s keys, so the oldest memory can be dropped once `capacity` is exceeded. */
-  order: number[];
-  capacity: number;
-}
-
 export interface JodiPlayerSlot {
   userId: string;
   nickname: string;
@@ -188,7 +174,6 @@ export interface JodiPlayerSlot {
   nicknameKey: string;
   lastSeenAt: Date | null;
   disconnectedSince: Date | null;
-  isBot: boolean;
   /** How many `flipLog` entries this player has already been shown -- gates further moves until they've replayed what they missed. */
   seenFlipCount: number;
 }
@@ -196,9 +181,6 @@ export interface JodiPlayerSlot {
 export interface JodiGameDoc {
   _id: string;
   status: JodiStatus;
-  vsComputer: boolean;
-  botDifficulty: JodiBotDifficulty | null;
-  botMemory: JodiBotMemory | null;
   /** 48 symbol ids, two of each -- server-only secret, never sent whole to a client (see getJodiView's fairness-safe board). */
   board: string[];
   revealed: boolean[];
@@ -216,7 +198,7 @@ export interface JodiGameDoc {
   players: JodiPlayerSlot[];
   /** Who started this match (random for a fresh match); the next rematch is started by the other slot. */
   startedBySlot: 1 | 2;
-  /** When the current turn began -- drives the 24h stuck-turn forfeit rule (human-vs-human only). */
+  /** When the current turn began -- drives the 24h stuck-turn forfeit rule. */
   turnStartedAt: Date;
   flipLog: JodiFlipLogEntry[];
   /** Optimistic-concurrency guard, same pattern as C4GameDoc.version. */

@@ -134,11 +134,6 @@ export const GARAM_CONFIG = {
   // down; the live state itself is pushed directly (see jodiRooms.ts).
   jodiPollMs: 3000,
 
-  // The bot opponent's own flips wait a short, randomized pause in this
-  // range before landing, so it doesn't feel instant/robotic -- purely
-  // cosmetic, never affects what it's allowed to know (see jodiBot.ts).
-  jodiBotMoveDelayMs: { min: 500, max: 900 },
-
   // Platform-wide "N online" count on /games: any account whose lastActiveAt
   // is within onlineTimeoutMs counts as online, across every game/area --
   // not scoped to one area or one game, unlike Connect4/Jodi's own presence.

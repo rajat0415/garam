@@ -304,7 +304,7 @@ export default function JodiClient({ gameId }: { gameId: string }) {
             Rematch
           </button>
         )}
-        {finished && !view.vsComputer && (
+        {finished && (
           <button onClick={handlePlayAgainPvp} className="jodi-surface-high inline-flex items-center justify-center h-12 px-6 rounded-full jodi-label-lg text-[#f3f4f8] active:scale-95 transition-transform">
             Find a new opponent
           </button>

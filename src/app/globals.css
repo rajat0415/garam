@@ -633,3 +633,123 @@
   outline: none;
   border-color: #ff7a59;
 }
+
+/* Games lobby / "Pick a game" (see garam_pick_a_game.html): same satin-dark
+   palette and Plus Jakarta Sans/DM Sans fonts as Connect4/Jodi/home/
+   leaderboard/profile, scoped to games- classes (fonts come from
+   src/app/games/layout.tsx) so this is the only page using them. */
+.games-body {
+  font-family: var(--font-dmsans), sans-serif;
+}
+.games-page {
+  background: radial-gradient(ellipse 70% 50% at 50% 0%, #1f2235 0%, #12131a 70%);
+  color: #f3f4f8;
+}
+.games-display {
+  font-family: var(--font-jakarta), sans-serif;
+  font-weight: 700;
+  font-size: 28px;
+  line-height: 34px;
+  letter-spacing: -0.5px;
+}
+.games-title {
+  font-family: var(--font-jakarta), sans-serif;
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 22px;
+  letter-spacing: -0.1px;
+}
+.games-label-sm {
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 16px;
+}
+.games-label-lg {
+  font-family: var(--font-jakarta), sans-serif;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+}
+.games-body-md {
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 20px;
+}
+.games-pill {
+  background: #232636;
+  border: 1px solid #2d3145;
+  color: #f3f4f8;
+}
+.games-pill:hover {
+  background: #2b2f42;
+}
+.games-pill-ghost {
+  background: #1b1d29;
+  border: 1px solid #2d3145;
+  color: #9ca3b8;
+}
+.games-pill-ghost:hover {
+  background: #2b2f42;
+  color: #f3f4f8;
+}
+.games-status-pill {
+  background: #1b1d29;
+  border: 1px solid #2d3145;
+}
+.games-card {
+  background: #1b1d29;
+  border: 1px solid #2d3145;
+  box-shadow:
+    0 18px 48px -16px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.games-card:hover {
+  background: #232636;
+}
+.games-card-garam:hover {
+  border-color: rgba(255, 122, 89, 0.4);
+}
+.games-card-connect4:hover {
+  border-color: rgba(92, 184, 255, 0.4);
+}
+.games-card-jodi:hover {
+  border-color: rgba(52, 211, 153, 0.4);
+}
+.games-icon-coral {
+  background: #2b1f23;
+  border: 1px solid #2d3145;
+  color: #ff7a59;
+}
+.games-icon-sky {
+  background: #1a2738;
+  border: 1px solid #2d3145;
+}
+.games-icon-mint {
+  background: #132d26;
+  border: 1px solid #2d3145;
+  color: #34d399;
+}
+.games-arrow {
+  color: #9ca3b8;
+}
+.games-card-garam:hover .games-arrow {
+  color: #ff7a59;
+}
+.games-card-connect4:hover .games-arrow {
+  color: #5cb8ff;
+}
+.games-card-jodi:hover .games-arrow {
+  color: #34d399;
+}
+.games-accent-coral {
+  color: #ff7a59;
+}
+.games-accent-sky {
+  color: #5cb8ff;
+}
+.games-accent-mint {
+  color: #34d399;
+}
+.games-error {
+  color: #ff8a8a;
+}

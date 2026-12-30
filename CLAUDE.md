@@ -13,7 +13,7 @@ leads to a game picker (`/games`), which currently lists three games:
    area).
 3. **Jodi** (memory match — see "Jodi" section below) — 1-on-1, 24 pairs on a
    shared 48-card board, against the next globally-waiting player (same
-   change as Connect4) or a computer opponent.
+   change as Connect4).
 First goal: a 7-day test with ~15 friends.
 
 ## Location (changed by explicit user decision — used to be asked before `/games`, for every game)
@@ -78,16 +78,19 @@ loads with no area dependency at all.
   "Location" above) before POSTing `{area}` to `/api/groups/join`. Has a
   profile icon next to `LogoutButton` that opens `ProfilePopup` (by explicit
   user decision, now just nickname + inline rename + delete account — no
-  points/stats shown there anymore; those still live on `/leaderboard`). Its
-  look (centered sheet, a circular avatar with the nickname's first letter,
-  full-width pill action buttons — "Change nickname" neutral, "Delete my
-  account" in red text, a circular close button top-right) follows a
-  reference the user supplied (`garam_profile_popup.html`), the same
-  satin-dark palette/fonts as Connect4/Jodi/home/leaderboard. Scoped via
+  points/stats shown there anymore; those still live on `/leaderboard`). Both
+  the page itself and the popup follow references the user supplied
+  (`garam_pick_a_game.html`, `garam_profile_popup.html`): a centered "Pick a
+  game" heading with a nickname/online-count status pill, three game cards
+  (icon chip + title + description + arrow, GARAM coral / Connect4 sky /
+  Jodi mint accents) and a pill "Leaderboard" link with a trophy icon;
+  the popup is a centered sheet with a circular avatar initial, full-width
+  pill action buttons ("Change nickname" neutral, "Delete my account" in red
+  text), and a circular close button top-right. Both follow the same
+  satin-dark palette/fonts as Connect4/Jodi/home/leaderboard, scoped via
   `src/app/games/layout.tsx` (same wrapper-div + Material Symbols link
-  pattern as the other scoped layouts) and `profile-*` classes in
-  `globals.css` — `/games` itself keeps its existing Geist look untouched;
-  only the popup uses these fonts. `LogoutButton` clears the cached area and calls `/api/logout`
+  pattern as the other scoped layouts) and `games-*`/`profile-*` classes in
+  `globals.css`. `LogoutButton` clears the cached area and calls `/api/logout`
   (`clearUserCookie`), then does a hard `window.location.href` navigation (not
   `router.push`) to dodge a Router Cache bug where a soft nav reactivates the
   stale, already-mounted `/` page instead of remounting it fresh.
@@ -208,9 +211,11 @@ original spec but explicitly dropped by user decision; Jodi originally shipped
 on DB-backed polling/Change-Stream push like GARAM, then was rebuilt by
 explicit user decision to run as an in-memory live room exactly like
 Connect4's (`src/lib/engine/jodiRooms.ts`) — see "Live push" below for that
-design. The J1/J5 rules-engine and bot sections below are unchanged by that
-rebuild (the room engine calls the same pure functions); the J2/J3 sections
-describe the original DB-first design and are superseded by "Live push".
+design. The J1 rules-engine section below is unchanged by that rebuild (the
+room engine calls the same pure functions); the J2/J3 sections describe the
+original DB-first design and are superseded by "Live push". Jodi originally
+had a computer opponent (J5, `src/lib/rules/jodiBot.ts`) — removed entirely
+by explicit user decision; every Jodi match is human-vs-human now.
 - **J1 — rules engine:** `src/lib/rules/jodi.ts` — pure, DB-free board and
   turn logic. `JODI_SYMBOLS` is the canonical 24-symbol id list (doubles as
   the SVG asset name and screen-reader label once a card is flipped, J4).
@@ -226,19 +231,17 @@ describe the original DB-first design and are superseded by "Live push".
   rule (`GARAM_CONFIG.jodiTurnTimeout`): forfeits to the other player only if
   at least `minPairsForForfeit` (5) pairs were already found, otherwise the
   match is void. `jodiRematchStarter` alternates the starting player from
-  whoever started the previous match. `src/lib/rules/jodiBot.ts` is the
-  computer opponent's memory (see J5). Tests: `jodi.test.ts` (always-24-pairs,
+  whoever started the previous match. Tests: `jodi.test.ts` (always-24-pairs,
   match-scores-and-replays, mismatch-passes-turn-after-delay,
   extra-taps-ignored, final-score-sums-to-24, draws at 12-12, the 24h rule at
-  and below its 5-pair threshold, rematch alternation) and `jodiBot.test.ts`
-  (memory capacity/forgetting, known-pair play, never using unwitnessed cards).
+  and below its 5-pair threshold, rematch alternation).
 - **J2 — matchmaking, API, fairness (original DB-first design, since
   superseded by the in-memory room — see "Live push"):** `src/lib/engine/jodi.ts`
   still owns matchmaking (`findOrJoinJodiGame` — same global get-or-create
   spirit as Connect4, see "Location" above) and rematch, but live gameplay
-  itself (flips, fairness masking, the mismatch/24h timers, the bot's turn)
-  now runs in `src/lib/engine/jodiRooms.ts`'s in-memory room, not here — see
-  "Live push" for the current design.
+  itself (flips, fairness masking, the mismatch/24h timers) now runs in
+  `src/lib/engine/jodiRooms.ts`'s in-memory room, not here — see "Live push"
+  for the current design.
 - **J3 — replay-on-return (original design; the confirmation-based protocol
   it was rebuilt into is documented under "Live push"):** the original shape
   was `JodiGameDoc.flipLog` plus a per-player `seenFlipCount`, with the
@@ -256,22 +259,15 @@ describe the original DB-first design and are superseded by "Live push".
   fallback that swaps the 3D rotation for a plain opacity cross-fade, per the
   spec. Same satin-dark palette/fonts as Connect4/home, scoped to `/jodi` via
   `src/app/jodi/layout.tsx` (same wrapper-div pattern as `c4/layout.tsx`).
-- **J5 — computer opponent:** `src/lib/rules/jodiBot.ts`, unchanged by the
-  in-memory rebuild. `JodiBotMemory` only ever contains cards the bot has
-  actually witnessed get flipped (its own flips and the human's, via
-  `botWitnessCard`, now called from `jodiRooms.ts`'s `doFlip`), capped at
-  `JODI_BOT_CAPACITY` entries (easy 8, medium 20, hard 48 ≈ perfect memory)
-  — oldest forgotten first. `chooseJodiBotFlip` plays a known match if one
-  card is already open, else a known pair, else explores a card it hasn't
-  seen (never peeking at the real board). A `vsComputer` match is a solo
-  match (`findOrJoinJodiGame({vsComputer: true, botDifficulty})`); the bot's
-  own turn now runs inside the room (`scheduleBotMoveIfNeeded`/`runBotMove`
-  in `jodiRooms.ts`) with a short randomized natural pause instead of
-  resolving synchronously on the human's next poll — see "Live push". Bot
-  matches never credit `jodiWins/jodiLosses/jodiDraws/jodiPoints`
-  (`creditJodiResult` returns early for `vsComputer` games) — no real second
-  player to credit, and it would otherwise be free-farmable leaderboard
-  points against a memory-capped opponent.
+- **J5 — computer opponent (removed by explicit user decision):** Jodi
+  originally shipped with a bot opponent (`src/lib/rules/jodiBot.ts`,
+  capped-memory card-witnessing model, selectable difficulty, its own turn
+  running inside the room with a short randomized pause). It was removed
+  entirely — the file is deleted, and every trace of `vsComputer`/
+  `botDifficulty`/`isBot` was stripped from `JodiGameDoc`/`JodiRoomState`/
+  `JodiRoomView`, `findOrJoinJodiGame`, `jodiRooms.ts`, `/api/jodi/enter`,
+  validation, and the `/games` and in-match UI. Every Jodi match is now
+  human-vs-human only, matched the same way as Connect4 (see "Location").
 - **J6 — leaderboard + docs + verification:** `jodiWins`/`jodiLosses`/
   `jodiDraws`/`jodiPoints` on the account (`GARAM_CONFIG.jodiPoints`: win 10 /
   draw 5 / loss 2 — intentionally a different scale from Connect4's 3/1/0,
@@ -279,8 +275,7 @@ describe the original DB-first design and are superseded by "Live push".
   (`GlobalLeaderboardClient`'s "Jodi" tab) and the profile popup. Verified
   live: a full 24-pair match played end-to-end between two real browser
   pages via forged session cookies (ending correctly at a 24-pair total
-  score, a declared winner, every card revealed); a solo match against the
-  computer opponent running to completion on its own; rematch creating a
+  score, a declared winner, every card revealed); rematch creating a
   fresh game with the starter alternated; an out-of-turn flip rejected
   (409 `not_your_turn`); two simultaneous identical flips resolving to
   exactly one success (no double-flip from a fast double tap); and the raw
@@ -404,13 +399,6 @@ layered on top, since Jodi's rules aren't Connect4's:
   never forfeits a Jodi match, only the 24h stuck-turn rule does (`scheduleTurnDeadlineTimer`/`applyTurnTimeout`,
   also self-healing on load the same way). Verified live: a full disconnect left the match `status: "active"`
   indefinitely; a reconnect resumed with the live open-card state intact.
-- **The computer opponent runs inside the room**, not driven by the human's next poll. `scheduleBotMoveIfNeeded`/
-  `runBotMove` call the same unchanged `chooseJodiBotFlip`/`botWitnessCard` from `rules/jodiBot.ts` through the
-  same `doFlip` a human flip goes through (one code path, nothing bot-special duplicated), after a short
-  randomized pause (`GARAM_CONFIG.jodiBotMoveDelayMs`, 500-900ms) so it doesn't feel instant — and it pauses
-  itself whenever the human isn't currently connected, resuming on reconnect. Verified live: a full 24-pair match
-  against the bot completed correctly, crediting zero points (bot matches never credit, same as before), with a
-  rematch afterward creating a fresh active game.
 - **Catching up after being away has no visible step at all** (by explicit user decision — the earlier
   "Replayed N missed flips. Continue / Watch again" banner and step-by-step playback were removed; it added a
   screen the user didn't want, and the board already reflects the live state the moment it loads). A disconnected
@@ -423,8 +411,7 @@ layered on top, since Jodi's rules aren't Connect4's:
   player's page showed no replay text anywhere and could flip again within single-digit ms of reconnecting.
 - **Fairness is checked the same way as before**: `buildView`'s `board` array masks every index that isn't
   currently revealed-matched or open this turn as `null`, in every broadcast, HTTP response, and `?debug=1` read —
-  verified live across a full human-vs-human match and a full bot match (every WebSocket message scanned, zero
-  leaks in either).
+  verified live across a full human-vs-human match (every WebSocket message scanned, zero leaks).
 - **The save queue survives a simulated outage.** Verified live: Mongo's write methods were patched to reject for
   several seconds while flips kept being applied and broadcast with no added delay (sub-millisecond, DB failure
   never touches the in-memory path); once writes were restored, the retry queue drained and the DB caught up to

@@ -1,11 +1,10 @@
 import type { WebSocket } from "ws";
 import { jodiGamesCol } from "@/lib/db/collections";
 import { JODI_PAIRS, flipJodiCard, isJodiMatchOver, jodiOutcome, jodiTurnTimeoutWinner, resolveJodiMismatch, type JodiCoreState } from "@/lib/rules/jodi";
-import { chooseJodiBotFlip, botWitnessCard, createJodiBotMemory } from "@/lib/rules/jodiBot";
 import { GARAM_CONFIG } from "@/lib/config";
 import { creditJodiResult } from "./jodi";
 import { createRegistry, registryInstanceIdFor, saveWithRetry, chainMutex } from "./liveRoomShared";
-import type { JodiBotDifficulty, JodiBotMemory, JodiFlipOutcome, JodiGameDoc, JodiStatus } from "@/types/domain";
+import type { JodiFlipOutcome, JodiGameDoc, JodiStatus } from "@/types/domain";
 
 /**
  * Jodi's live match state now lives here, in server memory, mirroring
@@ -28,8 +27,6 @@ import type { JodiBotDifficulty, JodiBotMemory, JodiFlipOutcome, JodiGameDoc, Jo
  *    timer, recomputed/rescheduled from `turnStartedAt` on every load).
  *  - Disconnecting never forfeits a Jodi match (only the 24h rule does) --
  *    so there's no disconnect-grace timer here, unlike Connect4's.
- *  - A `vsComputer` room drives its own bot moves on a short, randomized
- *    delay, paused whenever the human isn't currently connected.
  *  - The board is a server-only secret; every broadcast/view masks every
  *    index that isn't currently revealed or face-up, exactly like the old
  *    DB-backed getJodiView did -- see buildView below.
@@ -40,7 +37,6 @@ interface JodiRoomPlayer {
   nickname: string;
   nicknameKey: string;
   slot: 1 | 2;
-  isBot: boolean;
   socket: WebSocket | null;
   /** How many flipLog entries this player has been shown -- gates their next flip (see doFlip's "pending_replay"). */
   seenFlipCount: number;
@@ -56,9 +52,6 @@ interface JodiFlipLogRoomEntry {
 export interface JodiRoomState {
   gameId: string;
   status: JodiStatus;
-  vsComputer: boolean;
-  botDifficulty: JodiBotDifficulty | null;
-  botMemory: JodiBotMemory | null;
   /** 48 symbol ids, two of each -- server-only secret, never sent whole to a client. */
   board: string[];
   revealed: boolean[];
@@ -81,7 +74,6 @@ export interface JodiRoomState {
   saveChain: Promise<void>;
   mismatchTimer: ReturnType<typeof setTimeout> | null;
   turnDeadlineTimer: ReturnType<typeof setTimeout> | null;
-  botTimer: ReturnType<typeof setTimeout> | null;
 }
 
 export interface JodiReplayViewEntry {
@@ -96,7 +88,6 @@ export interface JodiRoomView {
   type: "state";
   gameId: string;
   status: JodiStatus;
-  vsComputer: boolean;
   /** Fairness-safe: null for any card nobody has flipped yet, and for a since-hidden mismatched pair. */
   board: Array<string | null>;
   revealedBy: Array<1 | 2 | null>;
@@ -107,7 +98,7 @@ export interface JodiRoomView {
   scores: [number, number];
   pairsFound: number;
   pairsLeft: number;
-  players: Array<{ slot: 1 | 2; nickname: string; online: boolean; isBot: boolean }>;
+  players: Array<{ slot: 1 | 2; nickname: string; online: boolean }>;
   /** Every flip this player hasn't been shown yet, in order -- only populated for whichever player the view is built for. */
   pendingReplay: JodiReplayViewEntry[];
   /** This player's own current seenFlipCount, so the client can compute an absolute replay-ack position as it plays back pendingReplay -- null for a spectator. */
@@ -161,9 +152,6 @@ function docToRoom(doc: JodiGameDoc): JodiRoomState {
   return {
     gameId: doc._id,
     status: doc.status,
-    vsComputer: doc.vsComputer,
-    botDifficulty: doc.botDifficulty,
-    botMemory: doc.botMemory,
     board: doc.board,
     revealed: doc.revealed,
     revealedBy: doc.revealedBy,
@@ -182,7 +170,6 @@ function docToRoom(doc: JodiGameDoc): JodiRoomState {
       nickname: p.nickname,
       nicknameKey: p.nicknameKey,
       slot: (i + 1) as 1 | 2,
-      isBot: p.isBot,
       socket: null,
       seenFlipCount: p.seenFlipCount,
     })),
@@ -191,7 +178,6 @@ function docToRoom(doc: JodiGameDoc): JodiRoomState {
     saveChain: Promise.resolve(),
     mismatchTimer: null,
     turnDeadlineTimer: null,
-    botTimer: null,
   };
 }
 
@@ -237,7 +223,7 @@ function finishOverdueOnLoad(room: JodiRoomState): void {
   if (room.status === "active" && room.pendingMismatchAt !== null && now >= room.pendingMismatchAt) {
     applyMismatchResolution(room, now);
   }
-  if (room.status === "active" && !room.vsComputer && room.pendingMismatchAt === null) {
+  if (room.status === "active" && room.pendingMismatchAt === null) {
     const elapsedMs = now - room.turnStartedAt;
     if (elapsedMs >= GARAM_CONFIG.jodiTurnTimeout.timeoutMs) {
       applyTurnTimeout(room);
@@ -246,7 +232,6 @@ function finishOverdueOnLoad(room: JodiRoomState): void {
   scheduleMismatchTimer(room);
   scheduleTurnDeadlineTimer(room);
   queueSave(room); // persists anything finishOverdueOnLoad changed above
-  scheduleBotMoveIfNeeded(room);
 }
 
 /**
@@ -278,7 +263,6 @@ export async function syncRoomAfterJoin(gameId: string): Promise<void> {
         nickname: p.nickname,
         nicknameKey: p.nicknameKey,
         slot: (existing.players.length + 1) as 1 | 2,
-        isBot: p.isBot,
         socket: null,
         seenFlipCount: p.seenFlipCount,
       });
@@ -304,14 +288,12 @@ function snapshotFor(room: JodiRoomState) {
     startedBySlot: room.startedBySlot,
     turnStartedAt: new Date(room.turnStartedAt),
     flipLog: room.flipLog.map((e) => ({ index: e.index, slot: e.slot, outcome: e.outcome, at: new Date(e.at) })),
-    botMemory: room.botMemory,
     players: room.players.map((p) => ({
       userId: p.userId,
       nickname: p.nickname,
       nicknameKey: p.nicknameKey,
-      lastSeenAt: p.isBot ? new Date() : p.socket ? new Date() : null,
+      lastSeenAt: p.socket ? new Date() : null,
       disconnectedSince: null,
-      isBot: p.isBot,
       seenFlipCount: p.seenFlipCount,
     })),
     version: room.version,
@@ -397,7 +379,6 @@ function buildView(room: JodiRoomState, userId: string | null, startedAt: number
     type: "state",
     gameId: room.gameId,
     status: room.status,
-    vsComputer: room.vsComputer,
     board,
     revealedBy: room.revealedBy,
     open: room.open,
@@ -410,16 +391,13 @@ function buildView(room: JodiRoomState, userId: string | null, startedAt: number
     players: room.players.map((p) => ({
       slot: p.slot,
       nickname: p.nickname,
-      online: p.isBot || (p.socket !== null && p.socket.readyState === p.socket.OPEN),
-      isBot: p.isBot,
+      online: p.socket !== null && p.socket.readyState === p.socket.OPEN,
     })),
     pendingReplay,
     yourSeenFlipCount: me ? me.seenFlipCount : null,
     mismatchResolvesInMs: room.pendingMismatchAt ? Math.max(0, room.pendingMismatchAt - Date.now()) : null,
     turnDeadlineMs:
-      !room.vsComputer && room.status === "active"
-        ? Math.max(0, GARAM_CONFIG.jodiTurnTimeout.timeoutMs - (Date.now() - room.turnStartedAt))
-        : null,
+      room.status === "active" ? Math.max(0, GARAM_CONFIG.jodiTurnTimeout.timeoutMs - (Date.now() - room.turnStartedAt)) : null,
     version: room.version,
     serverMs: Date.now() - startedAt,
     broadcastAt: Date.now(),
@@ -442,10 +420,6 @@ function clearAllTimers(room: JodiRoomState): void {
   if (room.turnDeadlineTimer) {
     clearTimeout(room.turnDeadlineTimer);
     room.turnDeadlineTimer = null;
-  }
-  if (room.botTimer) {
-    clearTimeout(room.botTimer);
-    room.botTimer = null;
   }
 }
 
@@ -476,7 +450,6 @@ function applyMismatchResolution(room: JodiRoomState, now: number): void {
   scheduleTurnDeadlineTimer(room);
   broadcastRoom(room);
   queueSave(room);
-  scheduleBotMoveIfNeeded(room);
 }
 
 function scheduleTurnDeadlineTimer(room: JodiRoomState): void {
@@ -484,7 +457,7 @@ function scheduleTurnDeadlineTimer(room: JodiRoomState): void {
     clearTimeout(room.turnDeadlineTimer);
     room.turnDeadlineTimer = null;
   }
-  if (room.status !== "active" || room.vsComputer) return;
+  if (room.status !== "active") return;
   const remaining = Math.max(0, GARAM_CONFIG.jodiTurnTimeout.timeoutMs - (Date.now() - room.turnStartedAt));
   room.turnDeadlineTimer = setTimeout(() => {
     const { next } = chainMutex(room.mutex, async () => {
@@ -496,7 +469,7 @@ function scheduleTurnDeadlineTimer(room: JodiRoomState): void {
 
 /** Jodi's own abandonment rule: a turn stuck 24h forfeits to the other player, but only once minPairsForForfeit pairs were found -- otherwise the match is simply void. */
 function applyTurnTimeout(room: JodiRoomState): void {
-  if (room.status !== "active" || room.vsComputer) return;
+  if (room.status !== "active") return;
   const elapsedMs = Date.now() - room.turnStartedAt;
   const { timeoutMs, minPairsForForfeit } = GARAM_CONFIG.jodiTurnTimeout;
   if (elapsedMs < timeoutMs) return;
@@ -535,10 +508,6 @@ function doFlip(room: JodiRoomState, opts: { userId: string; position: number; m
     room.seenMoveIds.delete(oldest);
   }
 
-  if (room.vsComputer && room.botMemory) {
-    room.botMemory = botWitnessCard(room.botMemory, opts.position, room.board[opts.position]);
-  }
-
   room.flipLog.push({ index: opts.position, slot: player.slot, outcome: result.outcome, at: now });
   // Whoever is actually connected right now has, in effect, just watched
   // this flip happen live (the broadcast below carries it) -- their
@@ -546,7 +515,7 @@ function doFlip(room: JodiRoomState, opts: { userId: string; position: number; m
   // flip they were there for. Only a genuinely disconnected player falls
   // behind, which is exactly what should trigger a replay on reconnect.
   for (const p of room.players) {
-    if (p.isBot || p === player || (p.socket && p.socket.readyState === p.socket.OPEN)) {
+    if (p === player || (p.socket && p.socket.readyState === p.socket.OPEN)) {
       p.seenFlipCount = room.flipLog.length;
     }
   }
@@ -582,8 +551,6 @@ function doFlip(room: JodiRoomState, opts: { userId: string; position: number; m
     clearAllTimers(room);
   }
 
-  scheduleBotMoveIfNeeded(room);
-
   return { ok: true, outcome: result.outcome };
 }
 
@@ -600,51 +567,6 @@ export async function submitFlip(
   });
   room.mutex = next;
   return result;
-}
-
-function randomBotDelay(): number {
-  const { min, max } = GARAM_CONFIG.jodiBotMoveDelayMs;
-  return min + Math.random() * (max - min);
-}
-
-/**
- * Keeps the bot playing its own turn(s) on a short, natural-feeling pause,
- * as long as it's actually the bot's turn, nothing's pending, and the human
- * opponent is currently connected -- pauses (clears any scheduled move)
- * the instant the human isn't, and picks back up the moment they reconnect
- * (see attachSocket).
- */
-function scheduleBotMoveIfNeeded(room: JodiRoomState): void {
-  if (room.botTimer) {
-    clearTimeout(room.botTimer);
-    room.botTimer = null;
-  }
-  if (!room.vsComputer || room.status !== "active" || room.pendingMismatchAt !== null) return;
-  const botPlayer = room.players.find((p) => p.isBot);
-  const humanPlayer = room.players.find((p) => !p.isBot);
-  if (!botPlayer || !humanPlayer) return;
-  if (room.turnSlot !== botPlayer.slot) return;
-  if (!humanPlayer.socket || humanPlayer.socket.readyState !== humanPlayer.socket.OPEN) return; // paused -- human isn't here
-
-  room.botTimer = setTimeout(() => {
-    const { next } = chainMutex(room.mutex, async () => {
-      runBotMove(room);
-    });
-    room.mutex = next;
-  }, randomBotDelay());
-}
-
-function runBotMove(room: JodiRoomState): void {
-  if (room.status !== "active" || room.pendingMismatchAt !== null) return;
-  const botPlayer = room.players.find((p) => p.isBot);
-  if (!botPlayer || room.turnSlot !== botPlayer.slot) return;
-
-  const memory = room.botMemory ?? createJodiBotMemory(room.botDifficulty ?? "medium");
-  const position = chooseJodiBotFlip(coreStateFrom(room), memory);
-  doFlip(room, { userId: botPlayer.userId, position, moveId: `bot:${room.gameId}:${room.flipLog.length}` });
-  // doFlip itself calls scheduleBotMoveIfNeeded again at the end, so the bot
-  // naturally keeps going (same-player match, or its second card) without
-  // any extra loop here.
 }
 
 /** Advances this player's "seen" position to the server's flip log length they've actually finished showing -- see the CLIENT replay contract in CLAUDE.md. Monotonic: never moves backward. */
@@ -709,15 +631,13 @@ export async function attachSocket(gameId: string, userId: string, socket: WebSo
   }
   player.socket = socket;
 
-  // Also doubles as this socket's "initial state on connect" send, and
-  // resumes a paused bot the instant the human reconnects.
+  // Also doubles as this socket's "initial state on connect" send.
   broadcastRoom(room);
-  scheduleBotMoveIfNeeded(room);
 
   return { ok: true, room, slot: player.slot };
 }
 
-/** Called on WS close. Jodi's away rule: this never forfeits the match (only the 24h stuck-turn rule does) -- it just updates the opponent's "online" dot and pauses a bot match if the human leaves. */
+/** Called on WS close. Jodi's away rule: this never forfeits the match (only the 24h stuck-turn rule does) -- it just updates the opponent's "online" dot. */
 export function detachSocket(gameId: string, userId: string, socket: WebSocket): void {
   const room = registry().get(gameId);
   if (!room) return;
@@ -726,7 +646,6 @@ export function detachSocket(gameId: string, userId: string, socket: WebSocket):
 
   player.socket = null;
   broadcastRoom(room);
-  if (room.vsComputer) scheduleBotMoveIfNeeded(room); // clears/pauses the bot's scheduled move if it was waiting on this human
 }
 
 /** Account deletion: forfeit/cancel any room this account is currently live in. */

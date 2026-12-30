@@ -68,11 +68,6 @@ export const c4MoveSchema = z.object({
   moveId: z.string().min(1).max(64),
 });
 
-export const jodiEnterSchema = z.object({
-  vsComputer: z.boolean().optional(),
-  botDifficulty: z.enum(["easy", "medium", "hard"]).optional(),
-});
-
 export const jodiFlipSchema = z.object({
   position: z.number().int().min(0).max(47),
   // Lets the HTTP fallback route dedupe against a flip the WebSocket path
