@@ -397,6 +397,28 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  container-type: inline-size;
+}
+
+/* Material Symbols Outlined ligature font (loaded in src/app/jodi/layout.tsx).
+   font-variation-settings controls weight/fill/grade/optical-size, same as
+   the reference design. Sized via container query units so the glyph scales
+   with its card face regardless of grid column count/breakpoint. */
+.material-symbols-outlined {
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;
+  font-style: normal;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+  font-variation-settings: "FILL" 0, "wght" 400;
+}
+.jodi-icon-glyph {
+  font-size: 60cqw;
 }
 .jodi-card-face-back {
   background: linear-gradient(145deg, #2b2f42 0%, #1f2235 100%);

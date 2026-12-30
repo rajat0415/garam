@@ -22,5 +22,14 @@ const jbMono = JetBrains_Mono({
 });
 
 export default function JodiLayout({ children }: { children: React.ReactNode }) {
-  return <div className={`${jakarta.variable} ${dmSans.variable} ${jbMono.variable} contents`}>{children}</div>;
+  return (
+    <>
+      {/* Card icons render as ligatures from this variable icon font -- see JodiIcons.tsx. */}
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+      />
+      <div className={`${jakarta.variable} ${dmSans.variable} ${jbMono.variable} contents`}>{children}</div>
+    </>
+  );
 }

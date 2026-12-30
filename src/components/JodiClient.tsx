@@ -525,7 +525,7 @@ function Board({
                   <span className="w-2.5 h-2.5 rounded-full bg-current opacity-40" />
                 </div>
                 <div className={`jodi-card-face jodi-card-face-front ${tintClass}`}>
-                  {symbol && <JodiIcon symbol={symbol} className="w-[60%] h-[60%]" />}
+                  {symbol && <JodiIcon symbol={symbol} />}
                 </div>
               </div>
             </button>
