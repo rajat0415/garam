@@ -4,46 +4,76 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getJson, postJson } from "@/lib/client/api";
 import { loadArea } from "@/lib/client/identity";
-import { useLiveSignal } from "@/lib/client/useLiveSignal";
-import type { C4View } from "@/lib/engine/connect4";
+import { useC4Socket } from "@/lib/client/useC4Socket";
+import type { C4RoomView } from "@/lib/engine/c4Rooms";
 import type { C4Cell } from "@/types/domain";
 
-// Now a fallback only -- the opponent's move reaches this page instantly via
-// the WebSocket push in useLiveSignal (see server.ts's Change Stream watcher),
-// which calls poll() the moment Mongo actually changes. This interval is just
-// a backstop for a missed/dropped socket message (or local `next dev`, which
-// has no custom server/socket at all), so it's safe to keep relaxed.
+// Fallback only, while the socket is down (or in local `next dev`, which has
+// no custom server/socket at all) -- the live state itself arrives directly
+// over the WebSocket (see useC4Socket.ts), not as a wake-up signal that
+// triggers a separate fetch.
 const POLL_MS = 3000;
 
 export default function Connect4Client({ gameId }: { gameId: string }) {
   const router = useRouter();
-  const [view, setView] = useState<C4View | null>(null);
+  const [view, setView] = useState<C4RoomView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
+  const [debug] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("debug") === "1");
   // Drawn locally the instant you click a column, before the server round-trip
   // resolves, so the disc appears (and animates) without waiting on the network.
+  // Cleared only once a server state whose version has moved past the move
+  // we sent arrives -- not just when the send request finishes -- so it never
+  // flickers back to empty while the real confirmation is still in flight.
   const [optimisticMove, setOptimisticMove] = useState<{ row: number; col: number } | null>(null);
+  const pendingMoveVersionRef = useRef<number | null>(null);
+  const pendingMoveIdRef = useRef<string | null>(null);
+
+  const applyView = useCallback((next: C4RoomView) => {
+    setView((prev) => {
+      if (prev && next.version < prev.version) return prev; // stale/out-of-order -- ignore
+      return next;
+    });
+    if (pendingMoveVersionRef.current !== null && next.version > pendingMoveVersionRef.current) {
+      pendingMoveVersionRef.current = null;
+      pendingMoveIdRef.current = null;
+      setOptimisticMove(null);
+      setMoving(false);
+    }
+  }, []);
 
   const poll = useCallback(async () => {
-    // TEMPORARY timing instrumentation -- remove once the move-latency cause is confirmed.
-    const t0 = performance.now();
     try {
-      const res = await getJson<{ view: C4View }>(`/api/connect4/${gameId}`);
-      console.log(`[poll] fetch took ${Math.round(performance.now() - t0)}ms`);
-      setView(res.view);
+      const res = await getJson<{ view: C4RoomView }>(`/api/connect4/${gameId}`);
+      applyView(res.view);
     } catch {
       // transient network hiccup; next poll will retry
     }
-  }, [gameId]);
+  }, [gameId, applyView]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: fetch on mount, then poll for the opponent's move
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: fetch on mount in case the socket is slow to open
     poll();
-    const id = setInterval(poll, POLL_MS);
-    return () => clearInterval(id);
   }, [poll]);
 
-  useLiveSignal(`c4:${gameId}`, poll);
+  const handleMoveRejected = useCallback((moveId: string, reason: string) => {
+    if (pendingMoveIdRef.current !== moveId) return; // already resolved/superseded
+    pendingMoveVersionRef.current = null;
+    pendingMoveIdRef.current = null;
+    setOptimisticMove(null);
+    setMoving(false);
+    setError(reason === "not_your_turn" ? "Not your turn" : reason === "column_full" ? "That column is full" : "Couldn't make that move");
+  }, []);
+
+  const { connected, sendMove, debugStats } = useC4Socket(gameId, applyView, handleMoveRejected, debug);
+
+  useEffect(() => {
+    // Poll every 3s only while the socket is down -- it's a backstop here,
+    // not the primary sync path, which is the socket itself.
+    if (connected) return;
+    const id = setInterval(poll, POLL_MS);
+    return () => clearInterval(id);
+  }, [connected, poll]);
 
   const displayBoard = useMemo(() => {
     if (!view) return null;
@@ -65,20 +95,25 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
     }
     if (dropRow === -1) return; // column full, nothing to animate
 
+    const moveId = crypto.randomUUID();
     setMoving(true);
     setError(null);
     setOptimisticMove({ row: dropRow, col });
-    // TEMPORARY timing instrumentation -- remove once the move-latency cause is confirmed.
-    const t0 = performance.now();
-    try {
-      await postJson(`/api/connect4/${gameId}/move`, { col });
-      console.log(`[handleDrop] move POST took ${Math.round(performance.now() - t0)}ms`);
-      await poll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't make that move");
-    } finally {
-      setOptimisticMove(null);
-      setMoving(false);
+    pendingMoveVersionRef.current = view.version;
+    pendingMoveIdRef.current = moveId;
+
+    const sentOverSocket = sendMove(col, moveId);
+    if (!sentOverSocket) {
+      try {
+        const res = await postJson<{ view?: C4RoomView }>(`/api/connect4/${gameId}/move`, { col, moveId });
+        if (res.view) applyView(res.view);
+      } catch (err) {
+        pendingMoveVersionRef.current = null;
+        pendingMoveIdRef.current = null;
+        setOptimisticMove(null);
+        setMoving(false);
+        setError(err instanceof Error ? err.message : "Couldn't make that move");
+      }
     }
   }
 
@@ -132,6 +167,18 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
         className="pointer-events-none absolute inset-0 transition-colors duration-700 ease-out"
         style={{ backgroundColor: bgAccent, opacity: 0.07, zIndex: -1 }}
       />
+      {debug && (
+        <div className="fixed top-2 left-2 z-50 rounded-lg bg-black/80 text-[11px] text-white font-mono px-3 py-2 leading-tight space-y-0.5">
+          <div>socket: {connected ? "open" : "down (polling)"}</div>
+          <div>server: {view.serverMs}ms</div>
+          <div>
+            ping: {debugStats.pingMedianMs ?? "–"}ms (p95 {debugStats.pingP95Ms ?? "–"}ms)
+          </div>
+          <div>
+            move→opponent: {debugStats.moveToOpponentMedianMs ?? "–"}ms (p95 {debugStats.moveToOpponentP95Ms ?? "–"}ms)
+          </div>
+        </div>
+      )}
       <header className="w-full max-w-sm flex items-center justify-center gap-3">
         <div className="c4-logo-mark" aria-hidden="true">
           <span className="c4-logo-dot-a" />
@@ -209,7 +256,7 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
   );
 }
 
-function subtitleFor(view: C4View, isYou: boolean, won: boolean, lost: boolean, isThisSlotsTurn: boolean): string {
+function subtitleFor(view: C4RoomView, isYou: boolean, won: boolean, lost: boolean, isThisSlotsTurn: boolean): string {
   if (view.status === "waiting") return "Waiting for an opponent…";
   if (view.status === "won") return won ? "Winner" : lost ? "Lost" : "Game over";
   if (view.status === "draw") return "Draw";
@@ -288,7 +335,7 @@ const ACCENT: Record<StatusVariant, string> = {
  * one place deciding "whose turn/whose win does this look like", so the two
  * never drift apart.
  */
-function statusVariant(view: C4View, yourTurn: boolean, youWon: boolean, youLost: boolean): StatusVariant {
+function statusVariant(view: C4RoomView, yourTurn: boolean, youWon: boolean, youLost: boolean): StatusVariant {
   if (view.status === "waiting") return "muted";
   if (view.status === "won") return youWon ? "win" : youLost ? "loss" : "neutral";
   if (view.status === "draw") return "neutral";
@@ -307,7 +354,7 @@ function StatusStrip({
   youWon,
   youLost,
 }: {
-  view: C4View;
+  view: C4RoomView;
   yourTurn: boolean;
   youWon: boolean;
   youLost: boolean;

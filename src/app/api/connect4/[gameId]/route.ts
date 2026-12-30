@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { getC4View } from "@/lib/engine/connect4";
+import { getRoomView } from "@/lib/engine/c4Rooms";
 import { currentUserId } from "@/lib/auth/session";
 
-/** Read-only board state, polled by the client. */
+/** Read-only board state. Only used for the very first load and as the fallback poll while the socket is down -- see server.ts/useC4Socket. */
 export async function GET(_request: Request, context: { params: Promise<{ gameId: string }> }) {
   const { gameId } = await context.params;
   const userId = await currentUserId();
-  const view = await getC4View(gameId, userId);
+  const view = await getRoomView(gameId, userId);
   if (!view) {
     return NextResponse.json({ error: "Game not found" }, { status: 404 });
   }

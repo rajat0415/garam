@@ -63,6 +63,9 @@ export const leaveGroupSchema = z.object({
 
 export const c4MoveSchema = z.object({
   col: z.number().int().min(0).max(6),
+  // Lets the HTTP fallback route dedupe against a move the WebSocket path
+  // already applied (or vice versa) -- see submitMove's seenMoveIds.
+  moveId: z.string().min(1).max(64),
 });
 
 export const jodiEnterSchema = z.object({

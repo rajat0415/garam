@@ -257,36 +257,75 @@ already uses, and the polling fallback the spec itself calls for anyway.
 - All tunable numbers live in `src/lib/config.ts` (`GARAM_CONFIG`).
 
 ## Live push (WebSocket, replaces "wait for the next poll")
-Every game page (Connect4, Jodi, GARAM's hold screen) used to rely purely on polling, which meant an opponent's move
-only appeared on your screen on your *next poll tick* — up to the full poll interval late. Diagnosed live this
-session (two real browser pages, forged cookies) down to the actual root cause, then fixed properly instead of just
-shortening the interval further:
-- **`server.ts`** (a custom server, replacing `next start`) opens one **MongoDB Change Stream per collection**
-  (`c4Games`, `jodiGames`, `cores`, `players`, `holds`, `passLinks` — collection-level, not a single db-level
-  `watch()`, since that's the most broadly supported form on Atlas shared/free tiers) and keeps a `Map<room,
-  Set<WebSocket>>` of subscribers. Each change event maps to a room key (`c4:<gameId>`, `jodi:<gameId>`, or
-  `garam:<groupId>` — see `roomForChange()`) and broadcasts a bare `"update"` message to every socket in that room.
-- **The socket is a pure wake-up signal, never a data channel.** `src/lib/client/useLiveSignal.ts` opens
-  `wss://<host>/ws?room=<key>` and calls the component's *existing* `poll()` function on any message — zero changes
-  to move validation, fairness logic, or view-building anywhere; the risk surface was limited to "how does the
-  client learn to re-fetch," not "how is game state computed."
-- **Polling never went away — it's now a fallback only**, relaxed back up (Connect4/Jodi: 3000ms, GARAM:
-  `GARAM_CONFIG.pollMs` 3000ms) since it's just a backstop for a missed/dropped socket message (or local `next dev`,
-  which has no custom server/socket at all — the hook simply never connects there, and the fallback poll covers it
-  untouched). Verified live: blocking the WebSocket outright (`page.routeWebSocket` in a throwaway Playwright script)
-  still resolved correctly via the fallback poll, landing right in the expected window.
-- A real gotcha hit along the way: `src/lib/db/client.ts` used to read `process.env.MONGODB_URI`/`MONGODB_DB_NAME` at
-  **module top-level**. Under the custom server, that line (via ESM import evaluation order) ran *before*
-  `server.ts`'s own `loadEnvConfig()` call had a chance to populate `process.env` — the programmatic `next()` API,
-  unlike the `next start` CLI it replaces, does not load `.env.local` on its own. Fixed by reading both inside the
-  function body instead (lazy), which removes the import-order hazard regardless of which entry point loads the
-  module first.
-- Verified live end-to-end (forged-cookie Playwright, same methodology as every other verification in this project):
-  a real move reached the opponent's board in ~1.1s including the full round trip (move validation + write, change
-  stream delivery, client fetch + render) — confirmed via an actual captured WebSocket frame, not just timing
-  inference. An isolated Change Stream timing check (direct inserts, no HTTP in the loop) measured ~70-80ms
-  steady-state delivery, confirming the mechanism itself is fast; the Connect4-specific number above is slower
-  because it includes real move-validation and DB-write round trips on top.
+Every game page used to rely purely on polling, which meant an opponent's move only appeared on your screen on your
+*next poll tick*. A first fix (Change Streams + a bare wake-up signal over `/ws`) removed the "which poll tick"
+randomness but not the real cost: Connect4 moves were still going through three sequential MongoDB round trips
+(`touchPresence`, `resolvePresence`, `findOneAndUpdate`) on every single move, each paying a full network round trip
+to Atlas. That was survivable when Render and Atlas were in the same region, but became the dominant cost once the
+Render service and the Mumbai Atlas cluster ended up on opposite sides of the world (~250-300ms each way) — measured
+live at 700-2000ms per move. Connect4 (and only Connect4, by explicit user decision; Jodi and GARAM are unchanged)
+was rebuilt so the DB is no longer on the move's critical path at all:
+
+- **Connect4's live match state now lives in server memory** (`src/lib/engine/c4Rooms.ts`), one room per active
+  game, loaded from Mongo the first time either player connects. A move arrives over the WebSocket
+  (`{type:"move", col, moveId}`), is validated and applied against the in-memory board (reusing the same pure rules
+  functions as before — `dropPiece`/`findWinningLine`/`isBoardFull`), and the resulting state is broadcast to both
+  players immediately. There is no DB read or write on this path at all.
+- **MongoDB is a durability record, written after the broadcast**, through a per-room ordered save queue
+  (`room.saveChain`) with retry + backoff (250ms/1s/3s/8s) on failure. Crediting a win/loss/draw happens exactly once,
+  guarded by an atomic `findOneAndUpdate` filtered on "not already terminal in the DB" — the same
+  filter-on-expected-state pattern as every other transition in this app — so a retry or a mid-save restart can never
+  double-credit. Verified live: moves apply and broadcast in well under 50ms even while every DB write is failing
+  (a mocked ~4.25s outage), and the retry queue catches up and persists exactly once once writes succeed again.
+- **One writer, always.** Both the WebSocket move path and the HTTP-fallback POST (`/api/connect4/[gameId]/move`,
+  used only when a player's socket is down) call the exact same `submitMove()`, which chains through `room.mutex` so
+  two calls for the same room can never mutate it concurrently, and dedupes by `moveId` (`room.seenMoveIds`) so a
+  retried/duplicate send is a no-op rather than a double-move. "End game" and account deletion also route through the
+  room (`endRoomGame`/`removeUserFromRooms`), never the old direct-DB path — there is deliberately no second writer
+  left anywhere in Connect4.
+- **The room registry lives on `globalThis`, not a module-level variable.** Next's bundler gives API route handlers
+  their own webpack-loaded copy of `c4Rooms.ts`, separate from the copy `tsx` loads directly for `server.ts` — two
+  different `Map` instances would silently split the "single writer" guarantee. `globalThis` is the one thing every
+  module system in this one Node process actually shares; verified live by logging the registry's random instance id
+  from both `server.ts`'s own startup and the first `getOrLoadRoom()` call made via an HTTP route, and confirming
+  they print the same id.
+- **Presence is socket-driven, not a poll heartbeat.** A disconnect (`ws.on("close")`) immediately marks the player
+  offline and broadcasts that to the opponent (so the "Opponent disconnected — match ends in Ns" countdown starts
+  right away, not on the next move), then starts a 30s reconnect timer (`GARAM_CONFIG.c4Presence.disconnectGraceMs`)
+  — reconnecting before it fires cancels it with no consequence; letting it expire forfeits the match. Verified live:
+  the opponent sees `online: false` within one broadcast of the socket closing, and a forfeit resolves at ~29.5s,
+  matching the configured grace period.
+- **WebSocket auth**: the connection handshake reads and verifies the `garam_user` cookie directly off the raw
+  `Cookie` header (same `verifySignedId` used everywhere else) and requires the `Origin` header's host to match the
+  request's own `Host` — state now flows over this socket, so (unlike the old bare wake-up signal) it must not accept
+  a cross-origin connection.
+- **Client side** (`src/lib/client/useC4Socket.ts`, used only by `Connect4Client.tsx`): the pushed state is applied
+  directly — no refetch-after-push step. A move's own optimistic disc is kept until a state whose `version` has
+  moved past the version in flight arrives (not just when the send request finishes), so it never flickers back to
+  empty while the real confirmation is still in transit. The 3s poll (`GET /api/connect4/[gameId]`, also now served
+  straight from the in-memory room, not a DB read) only runs while the socket is down, and the socket's own initial
+  message on (re)connect covers "load full state on reconnect" without a separate step.
+- **`SIGTERM` flushes every room's pending saves** (`flushAllRooms()` in `server.ts`) before the process exits —
+  Render sends `SIGTERM` before killing an instance on deploy/restart, and a move made in the final seconds before
+  that must not be silently lost. Verified live: a move was raced against an immediate `SIGTERM` (sent the instant
+  the move's WebSocket frame hit the wire) and the DB still showed the move's final state after the process exited;
+  after restarting, the room reloaded from that exact state and gameplay continued correctly (next move, correct
+  turn, correct version).
+- **Jodi and GARAM are unchanged** — both still DB-backed with Change Stream push (`cores`, `players`, `holds`,
+  `passLinks`, `jodiGames` — `c4Games` was removed from `server.ts`'s change-stream watcher list since Connect4 no
+  longer uses it) and the bare wake-up-signal hook (`useLiveSignal.ts`), at the relaxed 2-3s fallback poll intervals
+  from the first push migration. This in-memory rebuild is Connect4-only, by explicit user decision, pending the same
+  treatment for Jodi later.
+- **This design runs one server instance only** — the room registry and its sockets are process-local. A second
+  instance would each think it alone owns a room and double-write; if this app ever needs more than one Render
+  instance, the room/broadcast layer needs a shared backing (e.g. a pub/sub) first.
+- **Measured** (local, same-process loopback — isolates the mechanism's own overhead from the Render↔Atlas network
+  distance that motivated this rebuild): a move's broadcast reaches both players in ~6-8ms end to end, server-side
+  processing (`serverMs` in each pushed state, shown live via `?debug=1` on `/c4/[gameId]`) is ~1ms — both far inside
+  the "under 10ms server-side, move-to-opponent within ~50ms of network time" targets. The real win is structural,
+  not just the local number: a move no longer pays *any* Render↔Atlas round trip before the opponent sees it, so the
+  Oregon↔Mumbai distance that was adding 700-2000ms per move under the old DB-per-move design no longer touches the
+  critical path at all.
 
 ## Rules (source of truth — do not drift from these without asking)
 

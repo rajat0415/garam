@@ -21,17 +21,8 @@ export function useLiveSignal(room: string | null, onSignal: () => void): void {
     if (!room || typeof window === "undefined") return;
 
     const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-    const url = `${protocol}://${window.location.host}/ws?room=${encodeURIComponent(room)}`;
-    const ws = new WebSocket(url);
-    // TEMPORARY debug logging -- remove once live push is confirmed working on Render.
-    console.log(`[useLiveSignal] connecting ${url}`);
-    ws.onopen = () => console.log(`[useLiveSignal] open ${room}`);
-    ws.onmessage = () => {
-      console.log(`[useLiveSignal] message ${room}`);
-      onSignalRef.current();
-    };
-    ws.onerror = (e) => console.log(`[useLiveSignal] error ${room}`, e);
-    ws.onclose = (e) => console.log(`[useLiveSignal] close ${room} code=${e.code} reason=${e.reason}`);
+    const ws = new WebSocket(`${protocol}://${window.location.host}/ws?room=${encodeURIComponent(room)}`);
+    ws.onmessage = () => onSignalRef.current();
 
     return () => ws.close();
   }, [room]);

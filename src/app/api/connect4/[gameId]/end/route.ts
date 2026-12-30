@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { endC4Game } from "@/lib/engine/connect4";
+import { endRoomGame } from "@/lib/engine/c4Rooms";
 import { currentUserId } from "@/lib/auth/session";
 
-/** Deliberately leaving a match -- see endC4Game. */
+/** Deliberately leaving a match -- see endRoomGame. */
 export async function POST(_request: Request, context: { params: Promise<{ gameId: string }> }) {
   const { gameId } = await context.params;
   const userId = await currentUserId();
@@ -10,7 +10,7 @@ export async function POST(_request: Request, context: { params: Promise<{ gameI
     return NextResponse.json({ error: "Join a game first" }, { status: 401 });
   }
 
-  const result = await endC4Game({ gameId, userId });
+  const result = await endRoomGame(gameId, userId);
   if (!result.ok) {
     return NextResponse.json({ error: result.reason }, { status: 409 });
   }
