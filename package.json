@@ -29,11 +29,14 @@
     "@types/react-dom": "^19",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.4.0",
+    "badwords-list": "^2.0.1-4",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
+    "leo-profanity": "^1.9.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "word-list": "^4.1.0"
   }
 }

@@ -78,3 +78,14 @@ export const jodiFlipSchema = z.object({
   // silently applying it against board state the client hasn't seen yet.
   version: z.number().int().min(0).optional(),
 });
+
+export const paanchGuessSchema = z.object({
+  word: z
+    .string()
+    .trim()
+    .length(5)
+    .regex(/^[a-zA-Z]+$/, "Guess must be 5 letters"),
+  // Lets the HTTP fallback route dedupe against a guess the WebSocket path
+  // already applied (or vice versa) -- same shape as c4MoveSchema/jodiFlipSchema.
+  guessId: z.string().min(1).max(64),
+});

@@ -753,3 +753,230 @@
 .games-error {
   color: #ff8a8a;
 }
+
+.games-card-paanch:hover {
+  border-color: rgba(246, 195, 68, 0.4);
+}
+.games-icon-amber {
+  background: #2b2416;
+  border: 1px solid #2d3145;
+  color: #f6c344;
+}
+.games-card-paanch:hover .games-arrow {
+  color: #f6c344;
+}
+.games-accent-amber {
+  color: #f6c344;
+}
+
+/* Paanch (word-guess race): same satin-dark palette and Plus Jakarta Sans/DM
+   Sans/JetBrains Mono fonts as Connect4/Jodi, scoped to paanch- classes
+   (fonts come from src/app/paanch/layout.tsx). Deliberately its own accent
+   (amber, not Wordle's green/yellow/grey) -- every mark is also encoded by
+   shape/fill, not color alone: correct is a solid filled tile with a filled
+   dot, present is an outlined tile with a half-filled dot, absent is a faded
+   tile with no dot. */
+.paanch-body {
+  font-family: var(--font-dmsans), sans-serif;
+}
+.paanch-page {
+  background: radial-gradient(ellipse 70% 50% at 50% 0%, #1f2235 0%, #12131a 70%);
+  color: #f3f4f8;
+}
+.paanch-display {
+  font-family: var(--font-jakarta), sans-serif;
+  font-weight: 800;
+  font-size: 24px;
+  line-height: 30px;
+  letter-spacing: -0.5px;
+}
+.paanch-title {
+  font-family: var(--font-jakarta), sans-serif;
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 22px;
+}
+.paanch-label-sm {
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 16px;
+}
+.paanch-label-lg {
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+}
+.paanch-mono {
+  font-family: var(--font-jbmono), monospace;
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.2px;
+}
+.paanch-card-shell {
+  background: #191c28;
+  box-shadow:
+    0 24px 64px -16px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.paanch-strip {
+  background: #181a26;
+  border: 1px solid #2d3145;
+}
+.paanch-strip-badge {
+  background: #11131c;
+  border: 1px solid #2d3145;
+}
+.paanch-primary-btn {
+  background: #f6c344;
+  color: #12131a;
+}
+.paanch-primary-btn:hover {
+  opacity: 0.9;
+}
+.paanch-surface-high {
+  background: #232636;
+  border: 1px solid #2d3145;
+}
+.paanch-surface-high:hover {
+  background: #2b2f42;
+}
+.paanch-dot-online {
+  background: #34d399;
+}
+.paanch-dot-offline {
+  background: #9ca3b8;
+}
+.paanch-error {
+  color: #ff8a8a;
+}
+
+.paanch-tile {
+  border: 1.5px solid #2d3145;
+  background: #191c28;
+}
+.paanch-tile-letter {
+  font-family: var(--font-jbmono), monospace;
+  font-weight: 700;
+  font-size: 18px;
+  color: #f3f4f8;
+}
+.paanch-tile-empty {
+  border-color: #2d3145;
+}
+.paanch-tile-typed {
+  border-color: #4b5170;
+}
+.paanch-tile-correct {
+  background: rgba(246, 195, 68, 0.22);
+  border-color: #f6c344;
+}
+.paanch-tile-correct::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #f6c344;
+}
+.paanch-tile-present {
+  background: transparent;
+  border-color: #f6c344;
+}
+.paanch-tile-present::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f6c344 50%, transparent 50%);
+  border: 1px solid #f6c344;
+  box-sizing: border-box;
+}
+.paanch-tile-absent {
+  background: #15171f;
+  border-color: #232636;
+  opacity: 0.55;
+}
+.paanch-tile-absent .paanch-tile-letter {
+  color: #6b7190;
+}
+
+.paanch-mini-tile {
+  width: 9px;
+  height: 9px;
+}
+.paanch-mini-empty {
+  background: #232636;
+}
+.paanch-mini-correct {
+  background: #f6c344;
+}
+.paanch-mini-present {
+  background: linear-gradient(135deg, #f6c344 50%, #232636 50%);
+}
+.paanch-mini-absent {
+  background: #1b1d29;
+  border: 1px solid #2d3145;
+}
+
+.paanch-key {
+  background: #232636;
+  border: 1px solid #2d3145;
+  color: #f3f4f8;
+  font-weight: 600;
+  font-size: 12px;
+  min-width: 28px;
+  height: 42px;
+  flex: 1;
+}
+.paanch-key-wide {
+  flex: 1.6;
+  font-size: 11px;
+}
+.paanch-key-correct {
+  background: rgba(246, 195, 68, 0.3);
+  border-color: #f6c344;
+}
+.paanch-key-present {
+  background: rgba(246, 195, 68, 0.12);
+  border-color: #f6c344;
+}
+.paanch-key-absent {
+  background: #15171f;
+  color: #4b5170;
+  border-color: #232636;
+}
+
+@keyframes paanch-shake {
+  10%,
+  90% {
+    transform: translateX(-1px);
+  }
+  20%,
+  80% {
+    transform: translateX(2px);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translateX(-4px);
+  }
+  40%,
+  60% {
+    transform: translateX(4px);
+  }
+}
+.paanch-shake {
+  animation: paanch-shake 0.4s ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paanch-shake {
+    animation: none;
+  }
+}

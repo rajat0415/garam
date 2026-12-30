@@ -134,6 +134,27 @@ export const GARAM_CONFIG = {
   // down; the live state itself is pushed directly (see jodiRooms.ts).
   jodiPollMs: 3000,
 
+  // Paanch (word race): 6 tries per player, a short countdown before guessing
+  // opens, and the same disconnect/forfeit timing as Connect4 (not Jodi's) --
+  // closing the tab mid-match is a real abandonment here, since there's no
+  // turn structure to wait out.
+  paanch: {
+    maxTries: 6,
+    countdownMs: 3 * 1000,
+  },
+  paanchPresence: {
+    onlineTimeoutMs: 10 * 1000,
+    disconnectGraceMs: 30 * 1000,
+  },
+  paanchPoints: {
+    win: 10,
+    draw: 5,
+    loss: 2,
+  },
+  // Daily mode's tries-used -> points table (0 tries used = never solved it).
+  paanchDailyPoints: [20, 17, 14, 11, 8, 5] as const,
+  paanchPollMs: 3000,
+
   // Platform-wide "N online" count on /games: any account whose lastActiveAt
   // is within onlineTimeoutMs counts as online, across every game/area --
   // not scoped to one area or one game, unlike Connect4/Jodi's own presence.

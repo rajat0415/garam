@@ -4,6 +4,7 @@ import { normalizeNicknameKey } from "@/lib/rules/nickname";
 import { leaveGroupAndDeleteData } from "@/lib/engine/groups";
 import { removeUserFromC4Games } from "@/lib/engine/connect4";
 import { removeUserFromJodiGames } from "@/lib/engine/jodi";
+import { removeUserFromPaanchGames } from "@/lib/engine/paanch";
 import { GARAM_CONFIG } from "@/lib/config";
 import type { UserDoc } from "@/types/domain";
 
@@ -29,6 +30,10 @@ export async function findOrCreateUserByGoogle(opts: { googleSub: string; email:
         jodiLosses: 0,
         jodiDraws: 0,
         jodiPoints: 0,
+        paanchWins: 0,
+        paanchLosses: 0,
+        paanchDraws: 0,
+        paanchPoints: 0,
         lastActiveAt: now,
         createdAt: now,
       },
@@ -99,6 +104,7 @@ export async function deleteAccount(userId: string): Promise<void> {
 
   await removeUserFromC4Games(userId);
   await removeUserFromJodiGames(userId);
+  await removeUserFromPaanchGames(userId);
 
   const users = await usersCol();
   await users.deleteOne({ _id: userId });

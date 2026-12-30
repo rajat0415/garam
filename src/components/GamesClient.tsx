@@ -10,7 +10,7 @@ import { GARAM_CONFIG } from "@/lib/config";
 import LogoutButton from "@/components/LogoutButton";
 import ProfilePopup, { type PublicProfile } from "@/components/ProfilePopup";
 
-type GameKey = "garam" | "connect4" | "jodi";
+type GameKey = "garam" | "connect4" | "jodi" | "paanch";
 
 interface MeResponse {
   signedIn: boolean;
@@ -34,6 +34,7 @@ export default function GamesClient() {
   const [resolvingLocation, setResolvingLocation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [onlineCount, setOnlineCount] = useState<number | null>(null);
+  const [challengeBusy, setChallengeBusy] = useState(false);
 
   useEffect(() => {
     getJson<MeResponse>("/api/me")
@@ -110,6 +111,50 @@ export default function GamesClient() {
     } catch (err) {
       setError(friendlyError(err instanceof Error ? err.message : "", "Couldn't join Jodi"));
       setEntering(null);
+    }
+  }
+
+  async function enterPaanch() {
+    setEntering("paanch");
+    setError(null);
+    try {
+      // Paanch is area-matched, same lazy resolution as GARAM (see "Location").
+      let area = loadArea();
+      if (!area) {
+        setResolvingLocation(true);
+        area = await resolveCurrentArea();
+        saveArea(area);
+        setResolvingLocation(false);
+      }
+      const result = await postJson<{ gameId: string }>("/api/paanch/enter", { area });
+      router.push(`/paanch/${result.gameId}`);
+    } catch (err) {
+      setResolvingLocation(false);
+      setError(friendlyError(err instanceof Error ? err.message : "", "Couldn't join Paanch"));
+      setEntering(null);
+    }
+  }
+
+  async function handleChallengeFriend() {
+    setChallengeBusy(true);
+    setError(null);
+    try {
+      const result = await postJson<{ token: string }>("/api/paanch/challenge", {});
+      const url = `${window.location.origin}/paanch/challenge/${result.token}`;
+      const shareData = { title: "GARAM", text: "Race me to guess the word first — Paanch:", url };
+      if (navigator.share) {
+        try {
+          await navigator.share(shareData);
+        } catch {
+          // user cancelled the native share sheet
+        }
+      } else {
+        window.open(`https://wa.me/?text=${encodeURIComponent(`Race me to guess the word first — Paanch: ${url}`)}`, "_blank");
+      }
+    } catch (err) {
+      setError(friendlyError(err instanceof Error ? err.message : "", "Couldn't create a challenge link"));
+    } finally {
+      setChallengeBusy(false);
     }
   }
 
@@ -226,6 +271,49 @@ export default function GamesClient() {
               {entering === "jodi" && <div className="games-label-sm games-accent-mint">Matching you up…</div>}
             </div>
           </button>
+
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => entering === null && enterPaanch()}
+            onKeyDown={(e) => {
+              if ((e.key === "Enter" || e.key === " ") && entering === null) enterPaanch();
+            }}
+            aria-disabled={entering !== null}
+            className="games-card games-card-paanch w-full text-left rounded-[20px] p-6 flex items-start gap-4 cursor-pointer disabled:opacity-50 transition-colors duration-150"
+          >
+            <div className="games-icon-amber w-11 h-11 rounded-2xl flex items-center justify-center shrink-0" aria-hidden="true">
+              <span className="material-symbols-outlined text-[22px]" style={{ fontVariationSettings: "'FILL' 1" }}>
+                bolt
+              </span>
+            </div>
+            <div className="flex-1 min-w-0 flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="games-title">Paanch</h2>
+                <span className="material-symbols-outlined text-[18px] games-arrow transition-colors duration-150" aria-hidden="true">
+                  arrow_forward
+                </span>
+              </div>
+              <p className="games-body-md" style={{ color: "#9ca3b8" }}>
+                1-on-1 word race. Same secret word, no turns — first correct guess wins.
+              </p>
+              <div className="flex items-center gap-3 mt-0.5">
+                {entering === "paanch" && (
+                  <span className="games-label-sm games-accent-amber">{resolvingLocation ? "Finding your area…" : "Matching you up…"}</span>
+                )}
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleChallengeFriend();
+                  }}
+                  disabled={challengeBusy || entering !== null}
+                  className="games-label-sm games-accent-amber underline cursor-pointer disabled:opacity-50"
+                >
+                  {challengeBusy ? "Creating link…" : "Challenge a friend"}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <Link

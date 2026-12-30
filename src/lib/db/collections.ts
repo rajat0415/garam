@@ -6,6 +6,10 @@ import type {
   GroupDoc,
   HoldDoc,
   JodiGameDoc,
+  PaanchChallengeDoc,
+  PaanchDailyPlayDoc,
+  PaanchGameDoc,
+  PaanchWordHistoryDoc,
   PassLinkDoc,
   PlayerDoc,
   StreakDayDoc,
@@ -60,6 +64,12 @@ async function ensureIndexes(): Promise<void> {
     db.collection<C4GameDoc>("c4Games").createIndex({ "players.userId": 1, status: 1 }),
     db.collection<JodiGameDoc>("jodiGames").createIndex({ status: 1 }),
     db.collection<JodiGameDoc>("jodiGames").createIndex({ "players.userId": 1, status: 1 }),
+    db.collection<PaanchGameDoc>("paanchGames").createIndex({ status: 1 }),
+    db.collection<PaanchGameDoc>("paanchGames").createIndex({ "players.userId": 1, status: 1 }),
+    db.collection<PaanchGameDoc>("paanchGames").createIndex({ areaKey: 1, status: 1 }),
+    db.collection<PaanchWordHistoryDoc>("paanchWordHistory").createIndex({ userId: 1, word: 1 }, { unique: true }),
+    db.collection<PaanchDailyPlayDoc>("paanchDailyPlays").createIndex({ userId: 1, dateKey: 1 }, { unique: true }),
+    db.collection<PaanchChallengeDoc>("paanchChallenges").createIndex({ gameId: 1 }),
   ]);
   indexesEnsured = true;
 }
@@ -116,4 +126,28 @@ export async function jodiGamesCol(): Promise<Collection<JodiGameDoc>> {
   await ensureIndexes();
   const db = await getDb();
   return db.collection<JodiGameDoc>("jodiGames");
+}
+
+export async function paanchGamesCol(): Promise<Collection<PaanchGameDoc>> {
+  await ensureIndexes();
+  const db = await getDb();
+  return db.collection<PaanchGameDoc>("paanchGames");
+}
+
+export async function paanchWordHistoryCol(): Promise<Collection<PaanchWordHistoryDoc>> {
+  await ensureIndexes();
+  const db = await getDb();
+  return db.collection<PaanchWordHistoryDoc>("paanchWordHistory");
+}
+
+export async function paanchDailyPlaysCol(): Promise<Collection<PaanchDailyPlayDoc>> {
+  await ensureIndexes();
+  const db = await getDb();
+  return db.collection<PaanchDailyPlayDoc>("paanchDailyPlays");
+}
+
+export async function paanchChallengesCol(): Promise<Collection<PaanchChallengeDoc>> {
+  await ensureIndexes();
+  const db = await getDb();
+  return db.collection<PaanchChallengeDoc>("paanchChallenges");
 }

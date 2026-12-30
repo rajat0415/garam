@@ -28,6 +28,11 @@ export interface UserDoc {
   jodiLosses: number;
   jodiDraws: number;
   jodiPoints: number;
+  /** Paanch match results -- practice and daily never credit these (see creditPaanchResult). */
+  paanchWins: number;
+  paanchLosses: number;
+  paanchDraws: number;
+  paanchPoints: number;
   /** Bumped by touchPresence() on every /api/me call -- drives the platform-wide "N online" count. */
   lastActiveAt: Date;
   createdAt: Date;
@@ -205,4 +210,72 @@ export interface JodiGameDoc {
   version: number;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export type PaanchStatus = "waiting" | "active" | "won" | "draw" | "abandoned";
+export type PaanchMark = "correct" | "present" | "absent";
+
+export interface PaanchGuessEntry {
+  word: string;
+  marks: PaanchMark[];
+}
+
+export interface PaanchPlayerSlot {
+  userId: string;
+  nickname: string;
+  /** Case-insensitive match key for `nickname` (see rules/nickname.ts), so two players in one game can't share a name. */
+  nicknameKey: string;
+  /** Last time this player's browser was confirmed present (same presence shape as C4PlayerSlot -- Paanch uses Connect4's disconnect-forfeit rule, not Jodi's). */
+  lastSeenAt: Date | null;
+  disconnectedSince: Date | null;
+  guesses: PaanchGuessEntry[];
+  finished: boolean;
+  /** Both must request a rematch before a fresh match starts -- unlike Connect4/Jodi's single-tap rematch. */
+  rematchReady: boolean;
+}
+
+export interface PaanchGameDoc {
+  _id: string;
+  status: PaanchStatus;
+  /** Matched by area, unlike Connect4/Jodi (see "Location" in CLAUDE.md) -- null for a challenge-link game (no area involved). */
+  areaKey: string | null;
+  /** Server-only secret, never sent whole to a client (see buildView's fairness-safe projection). */
+  secretWord: string;
+  /** Index 0 is slot 1, index 1 is slot 2. */
+  players: PaanchPlayerSlot[];
+  winnerSlot: 1 | 2 | null;
+  /** Epoch-anchored countdown: guesses before this instant are rejected ("countdown_active"). Null once elapsed/not applicable (e.g. still waiting for an opponent). */
+  countdownEndsAt: Date | null;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** A shareable "Challenge a friend" link -- separate from the game doc so a stale/reused token can be checked without touching live room state. */
+export interface PaanchChallengeDoc {
+  _id: string; // the token
+  gameId: string;
+  fromUserId: string;
+  createdAt: Date;
+}
+
+/** One row per (account, secret word) -- "a new word every game": a word neither/none of the match's accounts have played wins first; otherwise the longest-ago-played word is picked. Covers match and practice modes alike. */
+export interface PaanchWordHistoryDoc {
+  _id: string;
+  userId: string;
+  word: string;
+  lastPlayedAt: Date;
+}
+
+export type PaanchDailyResult = "won" | "lost";
+
+/** Enforces one daily play per account per day and backs daily scoring. `_id` is `${userId}:${dateKey}`. */
+export interface PaanchDailyPlayDoc {
+  _id: string;
+  userId: string;
+  dateKey: string;
+  guesses: PaanchGuessEntry[];
+  result: PaanchDailyResult;
+  pointsEarned: number;
+  playedAt: Date;
 }

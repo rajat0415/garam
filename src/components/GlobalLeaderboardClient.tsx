@@ -7,13 +7,14 @@ import { loadArea, saveArea } from "@/lib/client/identity";
 import { resolveCurrentArea } from "@/lib/client/geolocation";
 import type { GlobalLeaderboard, LeaderboardRow } from "@/lib/engine/globalLeaderboard";
 
-type Tab = "overall" | "garam" | "connect4" | "jodi";
+type Tab = "overall" | "garam" | "connect4" | "jodi" | "paanch";
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: "overall", label: "Overall" },
   { key: "garam", label: "GARAM" },
   { key: "connect4", label: "Connect 4" },
   { key: "jodi", label: "Jodi" },
+  { key: "paanch", label: "Paanch" },
 ];
 
 function friendlyError(message: string): string {

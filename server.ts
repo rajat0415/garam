@@ -14,6 +14,14 @@ import {
   registryInstanceId as jodiRegistryInstanceId,
   flushAllRooms as flushAllJodiRooms,
 } from "./src/lib/engine/jodiRooms";
+import {
+  attachSocket as attachPaanchSocket,
+  detachSocket as detachPaanchSocket,
+  submitGuess,
+  requestRematch,
+  registryInstanceId as paanchRegistryInstanceId,
+  flushAllRooms as flushAllPaanchRooms,
+} from "./src/lib/engine/paanchRooms";
 
 // The `next()` programmatic API (unlike the `next start` CLI it replaces)
 // does not load .env.local on its own -- this is the documented fix for
@@ -122,6 +130,7 @@ app.prepare().then(() => {
   const wss = new WebSocketServer({ server, path: "/ws" });
   console.log(`[c4Rooms] registry instance ${registryInstanceId()} (server.ts)`);
   console.log(`[jodiRooms] registry instance ${jodiRegistryInstanceId()} (server.ts)`);
+  console.log(`[paanchRooms] registry instance ${paanchRegistryInstanceId()} (server.ts)`);
 
   wss.on("connection", (socket, req) => {
     const { query } = parse(req.url ?? "", true);
@@ -138,6 +147,11 @@ app.prepare().then(() => {
 
     if (room.startsWith("jodi:")) {
       void handleJodiConnection(room.slice(5), socket, req);
+      return;
+    }
+
+    if (room.startsWith("paanch:")) {
+      void handlePaanchConnection(room.slice(7), socket, req);
       return;
     }
 
@@ -255,6 +269,62 @@ app.prepare().then(() => {
     });
   }
 
+  async function handlePaanchConnection(gameId: string, socket: WebSocket, req: import("node:http").IncomingMessage): Promise<void> {
+    if (!originIsAllowed(req)) {
+      socket.close(4003, "bad_origin");
+      return;
+    }
+    const userId = verifySignedId(readCookie(req.headers.cookie, "garam_user"));
+    if (!userId) {
+      socket.close(4001, "unauthenticated");
+      return;
+    }
+
+    const joined = await attachPaanchSocket(gameId, userId, socket);
+    if (!joined.ok) {
+      socket.close(4004, "not_a_player");
+      return;
+    }
+    // attachPaanchSocket already broadcast this room's state to every
+    // connected socket, including this new one -- covers both the very first
+    // load and a reconnect, so there's no separate "send initial state" step.
+
+    socket.on("message", (raw) => {
+      let msg: unknown;
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== "object") return;
+      const data = msg as Record<string, unknown>;
+
+      if (data.type === "ping" && typeof data.t === "number") {
+        socket.send(JSON.stringify({ type: "pong", t: data.t, serverNow: Date.now() }));
+        return;
+      }
+
+      if (data.type === "guess" && typeof data.word === "string" && typeof data.guessId === "string") {
+        const guessId = data.guessId;
+        const version = typeof data.version === "number" ? data.version : undefined;
+        void submitGuess(gameId, { userId, word: data.word, guessId, version }).then((result) => {
+          if (!result.ok && socket.readyState === socket.OPEN) {
+            socket.send(JSON.stringify({ type: "guessRejected", guessId, reason: result.reason }));
+          }
+        });
+        return;
+      }
+
+      if (data.type === "rematchRequest") {
+        void requestRematch(gameId, userId);
+      }
+    });
+
+    socket.on("close", () => {
+      detachPaanchSocket(gameId, userId, socket);
+    });
+  }
+
   for (const collectionName of ["cores", "players", "holds", "passLinks"]) {
     watchCollection(collectionName);
   }
@@ -268,8 +338,8 @@ app.prepare().then(() => {
 // every in-flight Connect4/Jodi save must actually land in Mongo first, or a
 // move/flip made in the final seconds before a restart could be silently lost.
 process.on("SIGTERM", () => {
-  console.log("[server] SIGTERM received, flushing Connect4 + Jodi room saves...");
-  Promise.all([flushAllRooms(), flushAllJodiRooms()])
+  console.log("[server] SIGTERM received, flushing Connect4 + Jodi + Paanch room saves...");
+  Promise.all([flushAllRooms(), flushAllJodiRooms(), flushAllPaanchRooms()])
     .catch((err) => console.error("[server] error flushing rooms on SIGTERM", err))
     .finally(() => process.exit(0));
 });

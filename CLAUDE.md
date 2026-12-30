@@ -1,7 +1,7 @@
 # GARAM
 
 A mobile-first games site, not a single game: sign in + nickname entry (`/`)
-leads to a game picker (`/games`), which currently lists three games:
+leads to a game picker (`/games`), which currently lists four games:
 1. **GARAM** — one group passes one hot core through WhatsApp links and keeps a
    shared streak alive. The original, still the flagship game. Still
    area-based (see "Location" below): the GPS prompt now happens only when a
@@ -14,6 +14,9 @@ leads to a game picker (`/games`), which currently lists three games:
 3. **Jodi** (memory match — see "Jodi" section below) — 1-on-1, 24 pairs on a
    shared 48-card board, against the next globally-waiting player (same
    change as Connect4).
+4. **Paanch** (word-guess race — see "Paanch" section below) — 1-on-1, both
+   players race to guess the same secret 5-letter word with no turns, matched
+   by area like GARAM (not globally like Connect4/Jodi — see "Location").
 First goal: a 7-day test with ~15 friends.
 
 ## Location (changed by explicit user decision — used to be asked before `/games`, for every game)
@@ -31,6 +34,12 @@ loads with no area dependency at all.
   `C4GameDoc`/`JodiGameDoc` no longer have `areaKey`/`area` fields, and their
   Mongo indexes were updated to match (old `areaKey`-prefixed indexes are
   dropped on startup in `ensureIndexes()`, replaced with non-area versions).
+- **Paanch** is the one newer game that IS area-matched, like GARAM —
+  `GamesClient.tsx`'s `enterPaanch()` resolves the area the same lazy way as
+  `enterGaram()` (cached or freshly GPS-resolved) before POSTing `{area}` to
+  `/api/paanch/enter`. A "Challenge a friend" link (see "Paanch" below)
+  bypasses area matching entirely, the same way GARAM's own pass-link flow
+  isn't area-gated either.
 - **Leaderboard** (`/leaderboard`) defaults to the same global rankings as
   before, plus a new opt-in "Nearby" toggle (`GlobalLeaderboardClient.tsx`):
   resolves the area the same lazy way as GARAM's entry (cached or freshly
@@ -282,6 +291,151 @@ by explicit user decision; every Jodi match is human-vs-human now.
   `GET /api/jodi/[gameId]` response confirmed to carry no non-null board
   entries before any card is flipped (the fairness guarantee, checked at the
   wire level, not just in the UI).
+
+## Paanch (word-guess race — built, all phases P1–P6 done)
+A live 1v1 race, Wordle-style but with no turns: both players guess the same
+secret 5-letter word independently, up to 6 tries each, and whoever guesses
+it first wins immediately for both. Built directly on the same in-memory
+live-room design as Connect4/Jodi (see "Live push") from the start — no
+DB-first phase ever shipped for this game, unlike Jodi's history.
+- **P1 — word lists (`src/lib/words/`, generated once, checked into the
+  repo, see `CREDITS.md`):** `paanchGuesses.ts` (~12,600 words, the `word-list`
+  npm package filtered to 5 letters — every accepted guess), `paanchSecrets.ts`
+  (1,500 words, "can be a match's secret"), `paanchDaily.ts` (450 words, the
+  daily pool, disjoint from the secret pool, deterministically shuffled via a
+  seeded PRNG so the daily rotation needs no DB counter — the day's word is
+  just `daysSinceEpoch(Asia/Kolkata) % DAILY_WORDS.length`). Built by
+  `scripts/generate-paanch-words.mjs` from hermitdave/FrequencyWords' top
+  50k English words, filtered against `badwords-list` + `leo-profanity` and
+  a historical-baby-names list (proper nouns excluded), then hand-curated
+  (an `EXTRA_DENYLIST`/`SLANG_DENYLIST` in that script) after a full manual
+  read-through. Independently derived from a frequency corpus + dictionary
+  intersection, never copied from Wordle/NYT's own list.
+- **P2 — rules engine:** `src/lib/rules/paanch.ts` — pure, DB-free.
+  `markGuess(secret, guess)` is the two-pass Wordle-style algorithm: pass 1
+  marks exact-position matches and consumes that letter from a per-letter
+  remaining-count map seeded from `secret`; pass 2 scans left-to-right
+  marking `present` only while the guessed letter still has remaining count,
+  decrementing it, else `absent` — this is what correctly handles repeated
+  letters (tested directly against the three worked examples: APPLE/PAPER,
+  ROBOT/FLOOR, TIGER/EERIE). `pickSecretWord(candidates, history, userIds,
+  rng)` backs "a new word every game": a word none of the given accounts have
+  ever played (in a match, practice, or daily) wins first; if every candidate
+  has been played by someone, it picks the one whose most-recent player saw
+  it longest ago (`max` of each account's `lastPlayedAt`, which degrades
+  correctly to the 1-account practice case). `paanchDailyPoints`/
+  `paanchDailyIndexFor`/`paanchDateKey` back the daily mode's scoring and
+  word-of-the-day rotation (`istDateParts`/`istDayKey`, reused from
+  `quietHours.ts`/`streak.ts` rather than reinventing IST date math).
+- **P3 — matchmaking + word history (`src/lib/engine/paanch.ts`):**
+  `findOrJoinPaanchGame({userId, area})` — area-scoped get-or-create, like
+  GARAM's groups (see "Location"), unlike Connect4/Jodi. Joining a second
+  player doesn't immediately pick the secret word inline (that needs a DB
+  read of both accounts' word history, which can't run inside the same
+  atomic `$push`) — a separate `activatePaanchGame(gameId)` call does the
+  word pick, then flips `status: "waiting" → "active"` via one more atomic
+  `findOneAndUpdate` filtered on `{status:"waiting", players:{$size:2}}`,
+  race-safe against a double-activation. `paanchWordHistory` (unique index on
+  `userId`+`word`) is the durable "has this account ever played this word"
+  record, updated by both match activation and practice/daily word picks.
+  `creditPaanchResult` credits `paanchWins`/`paanchLosses`/`paanchDraws`/
+  `paanchPoints` (`GARAM_CONFIG.paanchPoints`: win 10 / draw 5 / loss 2,
+  same scale as Jodi) exactly once per match, the same filtered-atomic-update
+  guard as Connect4/Jodi's own credit-on-terminal-status pattern.
+- **P4 — live room (`src/lib/engine/paanchRooms.ts`), same shared design as
+  Connect4/Jodi (see "Live push"), Paanch-specific mechanics on top:**
+  - **No turns.** Both players' `guesses` arrays grow independently; there's
+    no shared "whose turn" state at all, unlike Connect4/Jodi.
+  - **A short countdown, not instant start.** Once both players are in the
+    room, `countdownEndsAt` (`GARAM_CONFIG.paanch.countdownMs`, 3s) is set;
+    a guess submitted before it elapses is rejected (`countdown_active`) —
+    just a stored future timestamp compared against `Date.now()` on each
+    guess, no `setTimeout` needed (unlike Jodi's real mismatch timer),
+    since nothing has to happen automatically when it elapses.
+  - **"First correct guess wins" needs no new concurrency mechanism** — it's
+    decided inside `doSubmitGuess`, which already runs through the room's
+    existing `chainMutex` (the same single-writer guarantee Connect4/Jodi
+    use for moves/flips): whichever guess's queued task runs first finds the
+    match still active and calls `finishMatch`; a true simultaneous second
+    correct guess is strictly ordered after it and finds `status !== "active"`
+    already, rejected as `not_active`. Verified live: two guesses fired as
+    close to simultaneously as possible from two sockets still resolve to
+    exactly one `winnerSlot`, agreed by both players' views.
+  - **One player running out of tries doesn't end the match** — only when
+    *both* players are `finished` (6 tries used with no correct guess) does
+    the match end, as a draw (`finishMatch(room, null)`). The still-active
+    player keeps guessing normally; a correct guess from them still wins
+    outright even after the other side is already out of tries.
+  - **Opponent's live view never includes their letters** — `buildView`'s
+    `PaanchOpponentView` sends only `guessMarks` (marks per guess) and a
+    try-count for the other player, never their `word`; `secretWord` itself
+    is `null` in both views until the match reaches a terminal status.
+    Verified live: every WebSocket message across a full match scanned, zero
+    leaks.
+  - **Disconnect/forfeit uses Connect4's timing, not Jodi's** — a real
+    30s grace `setTimeout` on socket close (`GARAM_CONFIG.paanchPresence`,
+    same shape as `c4Presence`), canceled on reconnect; there's no turn
+    structure to "wait out" the way Jodi's 24h stuck-turn rule does. A
+    disconnect forfeit resolves through the same `finishMatch` path as a
+    normal win (status becomes `"won"` with the remaining player as
+    `winnerSlot`, not a separate `"abandoned"` status — `PaanchStatus`
+    still has `"abandoned"` in its type for an explicit end-game-while-
+    waiting cancel, but a disconnect forfeit itself just produces an
+    ordinary win).
+  - **Rematch needs both players to explicitly accept** — a new pattern,
+    unlike Connect4/Jodi's single-tap rematch: each player's `rematchReady`
+    flag is set by `requestRematch`; only once both are `true` does
+    `startFreshMatch` actually pick a new secret word and reset both
+    players' boards. Verified live: one side requesting alone leaves the
+    match exactly as finished; the second side's request starts it.
+- **P5 — challenge a friend, practice, daily:**
+  - A WhatsApp-shareable "Challenge a friend" link (`POST /api/paanch/
+    challenge`, `/paanch/challenge/[token]`, `POST .../accept`) — closest
+    analogue is GARAM's own pass-link flow. Opening the link is a GET
+    (`getPaanchChallengePreview`), which never seats anyone — only the
+    page's explicit "Play" button's POST does; a third visitor after both
+    seats are filled sees "Match is full", and the challenger can't accept
+    their own link. Verified live: a bare GET never flips `full: true`.
+  - **Practice** (`/paanch/practice`, `src/lib/engine/paanchPractice.ts`) is
+    solo, no live room, no points — session state lives only in process
+    memory (`createRegistry` on `globalThis`, same helper as the live rooms,
+    for consistency even though practice doesn't need the webpack/tsx
+    dual-module protection that justifies it elsewhere). Still goes through
+    `pickSecretWord`/`paanchWordHistory`, so a practice word still counts
+    toward "never repeat a word this account has played." Verified live: 50
+    solo rounds in a row, zero repeated secret words.
+  - **Daily** (`/paanch/daily`, `src/lib/engine/paanchDaily.ts`) is the same
+    word for every account each day (no opponent, no matchmaking), one play
+    per account per day enforced by the unique index on `paanchDailyPlays`
+    (`userId`+`dateKey`) — the insert itself is the race guard, a duplicate
+    key error on a second attempt becomes `already_played`. Points use a
+    separate table (`GARAM_CONFIG.paanchDailyPoints`, 20/17/14/11/8/5 for
+    tries 1–6, 0 for a fail), credited once on that same insert. In-progress
+    guesses-so-far for today live only in process memory the same way
+    practice does; the *rule* itself (one play per day) is enforced durably
+    by the DB insert, not by that in-memory state.
+- **P6 — visuals, leaderboard, docs:** deliberately not Wordle's green/
+  yellow/grey or its name — Paanch's own amber accent (`#f6c344`), and every
+  mark is encoded by shape/fill as well as color so it reads without color
+  at all: correct is a solid filled tile with a filled dot, present is an
+  outlined tile with a half-filled dot, absent is a faded tile with no dot
+  (`.paanch-tile-*` classes in `globals.css`, `PaanchBoardUI.tsx`). Fits
+  360×640 without scrolling (own 6×5 board + a small masked opponent board
+  side by side, then the on-screen keyboard), supports a real keyboard
+  (`PaanchClient.tsx`'s own `keydown` listener alongside the on-screen one)
+  and `prefers-reduced-motion` (the invalid-guess shake animation is
+  suppressed). `paanchWins`/`paanchLosses`/`paanchDraws`/`paanchPoints` wired
+  into `/leaderboard`'s new "Paanch" tab and the overall point sum, and into
+  account deletion (`removeUserFromPaanchGames`: forfeits/cancels any live
+  room, anonymizes the account's `paanchGames` nickname, deletes its
+  `paanchWordHistory`/`paanchDailyPlays` rows). Verified live end-to-end: a
+  full match with a declared winner; one player exhausting all 6 tries while
+  the other keeps going and later wins; both exhausting all 6 tries for a
+  draw; a 30s disconnect forfeit; a mutual-rematch-acceptance restart mid-
+  session; a non-dictionary guess rejected server-side without costing a
+  try; the challenge-link GET/POST split; and the full `tsc`/lint/vitest
+  (107 tests)/build suite passing alongside every other game's existing
+  tests.
 
 ## Stack
 - Next.js App Router, TypeScript strict, Tailwind, deployed on **Render** as a single always-on Node process (not
