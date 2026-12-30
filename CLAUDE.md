@@ -96,7 +96,15 @@ loads with no area dependency at all.
   points, Connect 4 points, and the two combined — read fresh from `users` every
   call (not cached) so a rename shows up immediately. Separate from GARAM's own
   existing per-group weekly leaderboard (`src/lib/engine/leaderboard.ts`,
-  `LeaderboardClient.tsx`), which is unchanged.
+  `LeaderboardClient.tsx`), which is unchanged. Its look (trophy emblem, a
+  segmented pill tab bar for Overall/Nearby scope and another for the
+  GARAM/Connect4/Jodi category, minimal floating pill rows with rank 1/2
+  colored coral/sky and the rest muted, a pill "Back to games" button with a
+  Material Symbols arrow) follows a reference the user supplied
+  (`garam_leaderboard.html`), the same satin-dark palette/fonts as
+  Connect4/Jodi/home. Scoped entirely to `/leaderboard` via
+  `src/app/leaderboard/layout.tsx` (same wrapper-div + Material Symbols link
+  pattern as `jodi/layout.tsx`) and `lb-*` classes in `globals.css`.
 - Connect 4 credits `c4Wins`/`c4Losses`/`c4Draws`/`c4Points` to both accounts
   exactly once per game, right when it reaches a terminal status (a win/draw
   from a move, a presence-timeout forfeit, or an explicit "End game" forfeit)

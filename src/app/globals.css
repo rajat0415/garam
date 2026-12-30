@@ -483,3 +483,93 @@
     animation: none;
   }
 }
+
+/* Leaderboard (see garam_leaderboard.html): same satin-dark palette and
+   Plus Jakarta Sans/DM Sans/JetBrains Mono fonts as Connect 4, Jodi and home,
+   scoped to lb- classes (fonts come from src/app/leaderboard/layout.tsx) so
+   nothing else is affected. */
+.lb-body {
+  font-family: var(--font-dmsans), sans-serif;
+}
+.lb-page {
+  background: radial-gradient(ellipse 70% 50% at 50% 0%, #1f2235 0%, #12131a 70%);
+  color: #f3f4f8;
+}
+.lb-display {
+  font-family: var(--font-jakarta), sans-serif;
+  font-weight: 700;
+  font-size: 28px;
+  line-height: 34px;
+  letter-spacing: -0.5px;
+}
+.lb-title {
+  font-family: var(--font-jakarta), sans-serif;
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 22px;
+  letter-spacing: -0.1px;
+}
+.lb-label-sm {
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 16px;
+}
+.lb-label-lg {
+  font-family: var(--font-jakarta), sans-serif;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+}
+.lb-mono {
+  font-family: var(--font-jbmono), monospace;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+}
+.lb-emblem {
+  background: #232636;
+  border: 1px solid #2d3145;
+  color: #ff7a59;
+  box-shadow:
+    0 24px 64px -16px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.lb-tab-bar {
+  background: #1b1d29;
+  border: 1px solid #2d3145;
+}
+.lb-tab-inactive {
+  color: #9ca3b8;
+}
+.lb-tab-inactive:hover {
+  color: #f3f4f8;
+}
+.lb-tab-active {
+  background: #ff7a59;
+  color: #12131a;
+}
+.lb-row {
+  background: #1b1d29;
+  border: 1px solid #2d3145;
+}
+.lb-rank-1 {
+  color: #ff7a59;
+}
+.lb-rank-2 {
+  color: #5cb8ff;
+}
+.lb-rank-rest {
+  color: #9ca3b8;
+}
+.lb-back-btn {
+  background: #232636;
+  border: 1px solid #2d3145;
+  color: #f3f4f8;
+}
+.lb-back-btn:hover {
+  background: #2b2f42;
+}
+.lb-error {
+  color: #ff8a8a;
+}
