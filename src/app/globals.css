@@ -573,3 +573,63 @@
 .lb-error {
   color: #ff8a8a;
 }
+
+/* Profile popup (see garam_profile_popup.html): same satin-dark palette and
+   Plus Jakarta Sans/DM Sans fonts as Connect 4/Jodi/home/leaderboard, scoped
+   to profile- classes (fonts come from src/app/games/layout.tsx, since the
+   popup opens from /games) so the rest of /games keeps its existing look. */
+.profile-body {
+  font-family: var(--font-dmsans), sans-serif;
+}
+.profile-sheet {
+  background: #1b1d29;
+  border: 1px solid #2d3145;
+}
+.profile-display {
+  font-family: var(--font-jakarta), sans-serif;
+  font-weight: 700;
+  font-size: 20px;
+}
+.profile-label {
+  font-family: var(--font-jakarta), sans-serif;
+  font-weight: 600;
+  font-size: 14px;
+}
+.profile-avatar {
+  background: #2b1f23;
+  border: 1px solid rgba(255, 122, 89, 0.4);
+  color: #ff7a59;
+}
+.profile-close-btn {
+  background: #232636;
+  border: 1px solid #2d3145;
+  color: #9ca3b8;
+}
+.profile-close-btn:hover {
+  color: #f3f4f8;
+}
+.profile-action-btn {
+  background: #232636;
+  border: 1px solid #2d3145;
+  color: #f3f4f8;
+}
+.profile-action-btn:hover {
+  background: #2b2f42;
+}
+.profile-danger-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #f87171;
+}
+.profile-danger-btn:hover {
+  background: #2a181d;
+}
+.profile-input {
+  background: #232636;
+  border: 1px solid #2d3145;
+  color: #f3f4f8;
+}
+.profile-input:focus {
+  outline: none;
+  border-color: #ff7a59;
+}

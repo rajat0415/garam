@@ -78,8 +78,16 @@ loads with no area dependency at all.
   "Location" above) before POSTing `{area}` to `/api/groups/join`. Has a
   profile icon next to `LogoutButton` that opens `ProfilePopup` (by explicit
   user decision, now just nickname + inline rename + delete account — no
-  points/stats shown there anymore; those still live on `/leaderboard`).
-  `LogoutButton` clears the cached area and calls `/api/logout`
+  points/stats shown there anymore; those still live on `/leaderboard`). Its
+  look (centered sheet, a circular avatar with the nickname's first letter,
+  full-width pill action buttons — "Change nickname" neutral, "Delete my
+  account" in red text, a circular close button top-right) follows a
+  reference the user supplied (`garam_profile_popup.html`), the same
+  satin-dark palette/fonts as Connect4/Jodi/home/leaderboard. Scoped via
+  `src/app/games/layout.tsx` (same wrapper-div + Material Symbols link
+  pattern as the other scoped layouts) and `profile-*` classes in
+  `globals.css` — `/games` itself keeps its existing Geist look untouched;
+  only the popup uses these fonts. `LogoutButton` clears the cached area and calls `/api/logout`
   (`clearUserCookie`), then does a hard `window.location.href` navigation (not
   `router.push`) to dodge a Router Cache bug where a soft nav reactivates the
   stale, already-mounted `/` page instead of remounting it fresh.

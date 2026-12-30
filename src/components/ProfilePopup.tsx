@@ -62,86 +62,109 @@ export default function ProfilePopup({
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 px-4" onClick={onClose}>
       <div
-        className="bg-neutral-900 border border-white/10 rounded-2xl w-full max-w-sm p-6"
+        className="profile-sheet profile-body w-full max-w-[428px] rounded-[28px] p-6 flex flex-col items-center gap-5 relative shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold">Profile</h2>
-          <button onClick={onClose} className="text-white/40 text-sm">
-            Close
-          </button>
-        </div>
+        <button
+          type="button"
+          aria-label="Close"
+          onClick={onClose}
+          className="profile-close-btn w-8 h-8 rounded-full flex items-center justify-center absolute top-5 right-5 cursor-pointer"
+        >
+          <span className="material-symbols-outlined text-[16px]">close</span>
+        </button>
 
-        {editing ? (
-          <form onSubmit={handleSave} className="flex flex-col gap-2 mb-4">
-            <input
-              className="bg-white/10 rounded-lg px-3 py-2 text-sm"
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              autoFocus
-              required
-            />
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                disabled={submitting}
-                className="bg-orange-600 rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-50"
-              >
-                {submitting ? "Saving…" : "Save"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditing(false);
-                  setNickname(profile.nickname);
-                  setError(null);
-                }}
-                className="bg-white/10 rounded-lg px-3 py-2 text-sm"
-              >
-                Cancel
-              </button>
-            </div>
-            {error && <p className="text-red-400 text-xs">{error}</p>}
-          </form>
-        ) : (
-          <div className="flex items-center justify-between mb-4">
-            <span className="text-xl font-bold">{profile.nickname}</span>
-            <button onClick={() => setEditing(true)} className="text-white/40 text-xs underline">
-              Change nickname
-            </button>
+        <div className="flex flex-col items-center gap-2.5 pt-2">
+          <div className="profile-avatar profile-display w-14 h-14 rounded-full flex items-center justify-center">
+            {profile.nickname.charAt(0).toUpperCase()}
           </div>
-        )}
-
-        <div className="mt-5 pt-4 border-t border-white/10">
-          {!confirmingDelete ? (
-            <button onClick={() => setConfirmingDelete(true)} className="text-red-400/70 text-xs underline">
-              Delete my account
-            </button>
-          ) : (
-            <div className="flex flex-col gap-2">
-              <p className="text-white/50 text-xs">
-                This permanently deletes your account, points, and nickname -- any games in progress are ended. This
-                can&apos;t be undone.
-              </p>
+          {editing ? (
+            <form onSubmit={handleSave} className="flex flex-col items-center gap-2 w-full">
+              <input
+                className="profile-input profile-label w-full rounded-full px-4 py-2 text-center"
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                autoFocus
+                required
+              />
+              {error && <p className="text-[#f87171] text-xs">{error}</p>}
               <div className="flex gap-2">
                 <button
-                  onClick={handleDeleteAccount}
-                  disabled={deleting}
-                  className="bg-red-600 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-50"
+                  type="submit"
+                  disabled={submitting}
+                  className="profile-label px-4 py-1.5 rounded-full bg-[#ff7a59] text-[#12131a] disabled:opacity-50 cursor-pointer"
                 >
-                  {deleting ? "Deleting…" : "Yes, delete it"}
+                  {submitting ? "Saving…" : "Save"}
                 </button>
                 <button
-                  onClick={() => setConfirmingDelete(false)}
-                  disabled={deleting}
-                  className="bg-white/10 rounded-lg px-3 py-2 text-xs disabled:opacity-50"
+                  type="button"
+                  onClick={() => {
+                    setEditing(false);
+                    setNickname(profile.nickname);
+                    setError(null);
+                  }}
+                  disabled={submitting}
+                  className="profile-action-btn profile-label px-4 py-1.5 rounded-full cursor-pointer"
                 >
                   Cancel
                 </button>
               </div>
-            </div>
+            </form>
+          ) : (
+            <span className="profile-display">{profile.nickname}</span>
           )}
         </div>
+
+        {!editing && (
+          <div className="w-full flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="profile-action-btn profile-label w-full h-11 rounded-full inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[17px]" style={{ color: "#9ca3b8" }}>
+                edit
+              </span>
+              <span>Change nickname</span>
+            </button>
+
+            {!confirmingDelete ? (
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                className="profile-danger-btn profile-label w-full h-11 rounded-full inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[17px]">delete_outline</span>
+                <span>Delete my account</span>
+              </button>
+            ) : (
+              <div className="flex flex-col gap-2.5">
+                <p className="text-xs text-center" style={{ color: "#9ca3b8" }}>
+                  This permanently deletes your account, points, and nickname -- any games in progress are ended.
+                  This can&apos;t be undone.
+                </p>
+                <div className="flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleDeleteAccount}
+                    disabled={deleting}
+                    className="profile-label flex-1 h-11 rounded-full bg-[#f87171] text-[#12131a] disabled:opacity-50 cursor-pointer"
+                  >
+                    {deleting ? "Deleting…" : "Yes, delete it"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingDelete(false)}
+                    disabled={deleting}
+                    className="profile-action-btn profile-label flex-1 h-11 rounded-full disabled:opacity-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
