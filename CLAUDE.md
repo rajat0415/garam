@@ -411,15 +411,16 @@ layered on top, since Jodi's rules aren't Connect4's:
   itself whenever the human isn't currently connected, resuming on reconnect. Verified live: a full 24-pair match
   against the bot completed correctly, crediting zero points (bot matches never credit, same as before), with a
   rematch afterward creating a fresh active game.
-- **Replay-ack is now incremental and confirmation-based**, not "ack everything after showing the backlog." A
-  disconnected player's `seenFlipCount` falls behind while they're away (a connected player's advances immediately
-  on every flip, same as before); on reconnect, `JodiRoomView.yourSeenFlipCount` lets the client compute an
-  absolute position as it plays its `pendingReplay` backlog back one step at a time, sending
-  `{type:"replayAck", upTo}` (or the HTTP fallback `POST .../replay-ack`) after each individual step is actually
-  shown — sending alone never counts as seen, only a displayed step does. `ackReplay` clamps monotonically so a
-  stale/duplicate ack can't move a player's position backward. Verified live: a player disconnected, the other
-  played a match and a mismatch while they were away, the returning player received the correct backlog and its
-  acks landed exactly once each, in order.
+- **Catching up after being away has no visible step at all** (by explicit user decision — the earlier
+  "Replayed N missed flips. Continue / Watch again" banner and step-by-step playback were removed; it added a
+  screen the user didn't want, and the board already reflects the live state the moment it loads). A disconnected
+  player's `seenFlipCount` falls behind while they're away (a connected player's advances immediately on every
+  flip); on reconnect, `JodiClient.tsx` sees a non-empty `pendingReplay` and immediately acks the *whole* backlog
+  in one shot (`{type:"replayAck", upTo}`, or the HTTP fallback `POST .../replay-ack`, upTo computed from
+  `yourSeenFlipCount + pendingReplay.length`) — no animation, no banner, just an instant unblock of the player's
+  own next flip. `ackReplay` still clamps monotonically so a stale/duplicate ack can't move a player's position
+  backward. Verified live: a player disconnected, the other played a match while they were away, the returning
+  player's page showed no replay text anywhere and could flip again within single-digit ms of reconnecting.
 - **Fairness is checked the same way as before**: `buildView`'s `board` array masks every index that isn't
   currently revealed-matched or open this turn as `null`, in every broadcast, HTTP response, and `?debug=1` read —
   verified live across a full human-vs-human match and a full bot match (every WebSocket message scanned, zero
