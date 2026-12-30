@@ -30,7 +30,6 @@ interface RoomPlayer {
 
 export interface C4RoomState {
   gameId: string;
-  area: string;
   status: C4Status;
   board: C4Cell[][];
   turnSlot: 1 | 2;
@@ -49,7 +48,6 @@ export interface C4RoomState {
 export interface C4RoomView {
   type: "state";
   gameId: string;
-  area: string;
   status: C4Status;
   board: C4Cell[][];
   turnSlot: 1 | 2;
@@ -98,7 +96,6 @@ const loading = new Map<string, Promise<C4RoomState | null>>();
 function docToRoom(doc: C4GameDoc): C4RoomState {
   return {
     gameId: doc._id,
-    area: doc.area,
     status: doc.status,
     board: doc.board,
     turnSlot: doc.turnSlot,
@@ -165,7 +162,6 @@ export async function syncRoomAfterJoin(gameId: string): Promise<void> {
   const doc = await games.findOne({ _id: gameId });
   if (!doc) return;
 
-  existing.area = doc.area;
   existing.status = doc.status;
   existing.board = doc.board;
   existing.turnSlot = doc.turnSlot;
@@ -273,7 +269,6 @@ function buildView(room: C4RoomState, userId: string | null, startedAt: number):
   return {
     type: "state",
     gameId: room.gameId,
-    area: room.area,
     status: room.status,
     board: room.board,
     turnSlot: room.turnSlot,

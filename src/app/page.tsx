@@ -4,8 +4,6 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Plus_Jakarta_Sans, DM_Sans } from "next/font/google";
-import { resolveCurrentArea } from "@/lib/client/geolocation";
-import { loadArea, saveArea } from "@/lib/client/identity";
 import { getJson, postJson } from "@/lib/client/api";
 
 // Scoped to "/" only (see garam_nickname_entry.html reference) so the rest of
@@ -21,7 +19,7 @@ const dmSans = DM_Sans({
   subsets: ["latin"],
 });
 
-type Stage = "loading" | "needs_sign_in" | "needs_nickname" | "resolving_area" | "redirecting";
+type Stage = "loading" | "needs_sign_in" | "needs_nickname" | "redirecting";
 
 interface MeResponse {
   signedIn: boolean;
@@ -38,8 +36,6 @@ export default function HomePage() {
       ? "Google sign-in didn't go through. Please try again."
       : null,
   );
-  const [area, setArea] = useState<string | null>(null);
-
   useEffect(() => {
     let cancelled = false;
 
@@ -56,26 +52,8 @@ export default function HomePage() {
         return;
       }
 
-      const cachedArea = loadArea();
-      if (cachedArea) {
-        setStage("redirecting");
-        router.push("/games");
-        return;
-      }
-
-      setStage("resolving_area");
-      try {
-        const resolvedArea = await resolveCurrentArea();
-        if (cancelled) return;
-        saveArea(resolvedArea);
-        setArea(resolvedArea);
-        setStage("redirecting");
-        router.push("/games");
-      } catch (err) {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : "Something went wrong");
-        setStage("needs_nickname"); // fall back to a visible screen with a retry button
-      }
+      setStage("redirecting");
+      router.push("/games");
     }
 
     run();
@@ -90,11 +68,6 @@ export default function HomePage() {
     setSubmitting(true);
     try {
       await postJson<{ ok: true }>("/api/me/nickname", { nickname });
-
-      setStage("resolving_area");
-      const resolvedArea = await resolveCurrentArea();
-      saveArea(resolvedArea);
-      setArea(resolvedArea);
       setStage("redirecting");
       router.push("/games");
     } catch (err) {
@@ -115,8 +88,6 @@ export default function HomePage() {
     <div className={`${jakarta.variable} ${dmSans.variable} contents`}>
       {stage === "loading" || stage === "redirecting" ? (
         <main className="home-bg home-body flex-1 flex items-center justify-center text-[#9ca3b8]">Taking you in…</main>
-      ) : stage === "resolving_area" ? (
-        <main className="home-bg home-body flex-1 flex items-center justify-center text-[#9ca3b8]">Finding your area…</main>
       ) : (
         <main className="home-bg home-body flex-1 flex flex-col items-center justify-center px-6 py-12">
           <section className="w-full max-w-md flex flex-col items-center gap-6">
@@ -183,7 +154,6 @@ export default function HomePage() {
             </div>
 
             {error && stage === "needs_sign_in" && <p className="text-[#fb7185] text-sm text-center max-w-sm">{error}</p>}
-            {area && <p className="text-[#9ca3b8]/60 text-xs text-center">{area}</p>}
           </section>
         </main>
       )}

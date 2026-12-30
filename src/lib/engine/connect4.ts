@@ -1,6 +1,5 @@
 import { c4GamesCol, usersCol } from "@/lib/db/collections";
 import { newId } from "@/lib/auth/ids";
-import { normalizeAreaKey } from "@/lib/rules/area";
 import { emptyBoard } from "@/lib/rules/connect4";
 import { GARAM_CONFIG } from "@/lib/config";
 import { removeUserFromRooms, syncRoomAfterJoin } from "./c4Rooms";
@@ -9,23 +8,26 @@ import type { C4GameDoc, C4Status } from "@/types/domain";
 const ACTIVE_STATUSES: C4Status[] = ["waiting", "active"];
 
 /**
- * Matches a player into a Connect 4 game for their area: resumes a game
- * they're already in, joins someone else's single-player waiting game, or
- * starts a new waiting one. The join step is one atomic findOneAndUpdate
- * filtered on `status: "waiting"` and "not already a player here" -- the
- * same race-safety pattern as every other shared-state transition in this
- * app -- so two people can't both become "player 2" of the same game.
- * Nickname comes from the signed-in account, which is globally unique, so
- * the old per-game nickname-clash check is no longer needed.
+ * Matches a player into a Connect 4 game -- global matchmaking, not scoped to
+ * area (changed by explicit user decision: the GPS step no longer runs
+ * before /games, and Connect4/Jodi matchmaking never depended on real-world
+ * proximity in any gameplay-relevant way, just who happened to be nearby).
+ * Resumes a game they're already in, joins someone else's single-player
+ * waiting game (from anywhere), or starts a new waiting one. The join step is
+ * one atomic findOneAndUpdate filtered on `status: "waiting"` and "not
+ * already a player here" -- the same race-safety pattern as every other
+ * shared-state transition in this app -- so two people can't both become
+ * "player 2" of the same game. Nickname comes from the signed-in account,
+ * which is globally unique, so the old per-game nickname-clash check is no
+ * longer needed.
  *
  * This is the one piece of Connect4 that's still DB-first (matchmaking
  * happens before a room exists, and happens rarely compared to moves) --
  * once a second player joins, syncRoomAfterJoin pushes the fresh doc into
  * any already-connected in-memory room so player 1 sees it live.
  */
-export async function findOrJoinC4Game(opts: { area: string; userId: string }): Promise<{ gameId: string }> {
+export async function findOrJoinC4Game(opts: { userId: string }): Promise<{ gameId: string }> {
   const games = await c4GamesCol();
-  const areaKey = normalizeAreaKey(opts.area);
   const now = new Date();
 
   const user = await (await usersCol()).findOne({ _id: opts.userId });
@@ -36,14 +38,13 @@ export async function findOrJoinC4Game(opts: { area: string; userId: string }): 
   const nicknameKey = user.nicknameKey;
 
   const existing = await games.findOne(
-    { areaKey, status: { $in: ACTIVE_STATUSES }, "players.userId": opts.userId },
+    { status: { $in: ACTIVE_STATUSES }, "players.userId": opts.userId },
     { sort: { createdAt: -1 } },
   );
   if (existing) return { gameId: existing._id };
 
   const joined = await games.findOneAndUpdate(
     {
-      areaKey,
       status: "waiting",
       players: { $size: 1 },
       "players.userId": { $ne: opts.userId },
@@ -62,8 +63,6 @@ export async function findOrJoinC4Game(opts: { area: string; userId: string }): 
   const gameId = newId();
   await games.insertOne({
     _id: gameId,
-    areaKey,
-    area: opts.area,
     status: "waiting",
     board: emptyBoard(),
     players: [{ userId: opts.userId, nickname, nicknameKey, lastSeenAt: now, disconnectedSince: null }],

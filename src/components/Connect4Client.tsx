@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getJson, postJson } from "@/lib/client/api";
-import { loadArea } from "@/lib/client/identity";
 import { useC4Socket } from "@/lib/client/useC4Socket";
 import type { C4RoomView } from "@/lib/engine/c4Rooms";
 import type { C4Cell } from "@/types/domain";
@@ -127,13 +126,8 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
   }
 
   async function handlePlayAgain() {
-    const area = loadArea();
-    if (!area) {
-      router.push("/");
-      return;
-    }
     try {
-      const result = await postJson<{ gameId: string }>("/api/connect4/enter", { area });
+      const result = await postJson<{ gameId: string }>("/api/connect4/enter", {});
       router.push(`/c4/${result.gameId}`);
     } catch {
       router.push("/games");
@@ -211,7 +205,7 @@ export default function Connect4Client({ gameId }: { gameId: string }) {
           />
         ) : (
           <div className="c4-card-muted rounded-[20px] px-4 py-5 text-right">
-            <p className="c4-label-sm text-[#9ca3b8]">Looking for an opponent nearby…</p>
+            <p className="c4-label-sm text-[#9ca3b8]">Looking for an opponent…</p>
           </div>
         )}
       </div>
@@ -365,7 +359,7 @@ function StatusStrip({
   let icon: React.ReactNode;
 
   if (view.status === "waiting") {
-    text = "Waiting for another player nearby…";
+    text = "Waiting for another player…";
     badge = "···";
     icon = <HourglassIcon />;
   } else if (view.status === "won") {

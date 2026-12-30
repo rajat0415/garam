@@ -22,8 +22,21 @@ const LIMIT = 20;
  * Only accounts that finished onboarding (have a nickname) are ranked.
  */
 export async function buildGlobalLeaderboard(): Promise<GlobalLeaderboard> {
+  return buildLeaderboard({ nicknameKey: { $ne: null } });
+}
+
+/**
+ * Same shape as buildGlobalLeaderboard, scoped to one area's player accounts --
+ * backs the leaderboard's opt-in "nearby" view. `userIds` comes from a GARAM
+ * group's PlayerDocs for the caller's resolved area.
+ */
+export async function buildLeaderboardForUserIds(userIds: string[]): Promise<GlobalLeaderboard> {
+  if (userIds.length === 0) return { overall: [], garam: [], connect4: [], jodi: [] };
+  return buildLeaderboard({ nicknameKey: { $ne: null }, _id: { $in: userIds } });
+}
+
+async function buildLeaderboard(onboarded: Filter<UserDoc>): Promise<GlobalLeaderboard> {
   const users = await usersCol();
-  const onboarded: Filter<UserDoc> = { nicknameKey: { $ne: null } };
 
   const [overall, garam, connect4, jodi] = await Promise.all([
     users

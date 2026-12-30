@@ -3,7 +3,7 @@ import { jodiEnterSchema } from "@/lib/validation";
 import { findOrJoinJodiGame } from "@/lib/engine/jodi";
 import { currentUserId } from "@/lib/auth/session";
 
-/** Matches the caller into a Jodi game for their area, or a solo bot match -- see findOrJoinJodiGame. */
+/** Matches the caller into a Jodi game (global matchmaking, not area-based), or a solo bot match -- see findOrJoinJodiGame. */
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const parsed = jodiEnterSchema.safeParse(body);
@@ -18,7 +18,6 @@ export async function POST(request: Request) {
 
   try {
     const result = await findOrJoinJodiGame({
-      area: parsed.data.area,
       userId,
       vsComputer: parsed.data.vsComputer,
       botDifficulty: parsed.data.botDifficulty,

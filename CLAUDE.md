@@ -1,14 +1,46 @@
 # GARAM
 
-A mobile-first games site, not a single game: nickname + area entry (`/`) leads
-to a game picker (`/games`), which currently lists three games:
+A mobile-first games site, not a single game: sign in + nickname entry (`/`)
+leads to a game picker (`/games`), which currently lists three games:
 1. **GARAM** — one group passes one hot core through WhatsApp links and keeps a
-   shared streak alive. The original, still the flagship game.
-2. **Connect 4** — 1-on-1, matched with another player in the same area.
+   shared streak alive. The original, still the flagship game. Still
+   area-based (see "Location" below): the GPS prompt now happens only when a
+   signed-in, onboarded player actually clicks into GARAM from `/games`, not
+   anywhere earlier in onboarding.
+2. **Connect 4** — 1-on-1, matched globally with the next waiting player
+   (changed by explicit user decision from area-matched — area added latency
+   and friction with no real benefit once the player base isn't large per
+   area).
 3. **Jodi** (memory match — see "Jodi" section below) — 1-on-1, 24 pairs on a
-   shared 48-card board, against another player in the same area or a
-   computer opponent.
+   shared 48-card board, against the next globally-waiting player (same
+   change as Connect4) or a computer opponent.
 First goal: a 7-day test with ~15 friends.
+
+## Location (changed by explicit user decision — used to be asked before `/games`, for every game)
+GPS/area resolution is no longer part of onboarding and is no longer a
+blocking step before any game. `/` only handles sign-in + nickname; `/games`
+loads with no area dependency at all.
+- **GARAM** is the only game left that's area-matched. `GamesClient.tsx`'s
+  `enterGaram()` resolves the area lazily, right when the player taps the
+  GARAM card: reuses a cached area (`loadArea()`) if one exists, otherwise
+  calls `resolveCurrentArea()` (GPS → reverse-geocode) and caches the result,
+  showing "Finding your area…" on the button meanwhile. Only then does it
+  POST `{area}` to `/api/groups/join`.
+- **Connect 4 and Jodi** take no area at all anymore — `findOrJoinC4Game`/
+  `findOrJoinJodiGame` match the next globally-waiting player, full stop.
+  `C4GameDoc`/`JodiGameDoc` no longer have `areaKey`/`area` fields, and their
+  Mongo indexes were updated to match (old `areaKey`-prefixed indexes are
+  dropped on startup in `ensureIndexes()`, replaced with non-area versions).
+- **Leaderboard** (`/leaderboard`) defaults to the same global rankings as
+  before, plus a new opt-in "Nearby" toggle (`GlobalLeaderboardClient.tsx`):
+  resolves the area the same lazy way as GARAM's entry (cached or freshly
+  GPS-resolved, never requested up front), then POSTs it to
+  `/api/leaderboard/nearby`, which looks up the matching GARAM group by
+  `areaKey` and scopes the same ranking shape
+  (`buildLeaderboardForUserIds` in `globalLeaderboard.ts`, sharing its
+  aggregation with `buildGlobalLeaderboard`) to that group's player accounts.
+  A location that was never resolved for GARAM/leaderboard just shows the
+  overall view — there is no forced prompt anywhere in the app now.
 
 ## Accounts (changed by explicit user decision, was anonymous nickname entry)
 - Sign-in is Google OAuth, hand-rolled against Google's endpoints (not
@@ -31,27 +63,28 @@ First goal: a 7-day test with ~15 friends.
 - `/` (`page.tsx`): checks `/api/me` on load. Not signed in → "Continue with
   Google" button. Signed in but no nickname → a one-time nickname entry screen
   (not a separate page — shown right there). Signed in with a nickname →
-  resolves/caches the GPS area (`src/lib/client/identity.ts`, now area-only,
-  `localStorage` key `garam_area` — nickname is never cached client-side
-  anymore, it lives on the account) and redirects to `/games`. Its look (brand
+  redirects straight to `/games` — no GPS/area step here anymore (see
+  "Location" above; that moved to GARAM's own entry button). Its look (brand
   emblem + wordmark over a card with the sign-in/nickname step inside) follows
   a reference the user supplied (`garam_nickname_entry.html`), the same
   satin-dark palette and Plus Jakarta Sans/DM Sans fonts as Connect 4's
   redesign. Scoped to `/` only via a font-var wrapper div in `page.tsx` (same
   pattern as `src/app/c4/layout.tsx`) and `home-*` classes in
   `src/app/globals.css`, so `/games` and the rest of GARAM are untouched.
-- `/games` (`GamesClient.tsx`) reads the cached area and `/api/me`'s profile,
-  offers each game as a card (POSTs just `{area}` to that game's "enter"
-  endpoint — nickname comes from the account server-side), and has a profile
-  icon next to `LogoutButton` that opens `ProfilePopup` (by explicit user
-  decision, now just nickname + inline rename + delete account — no
+- `/games` (`GamesClient.tsx`) reads just `/api/me`'s profile (no area gate
+  anymore) and offers each game as a card. Connect4/Jodi POST an empty body to
+  their "enter" endpoint (nickname comes from the account server-side, no area
+  at all); GARAM's card alone resolves/caches area lazily on tap (see
+  "Location" above) before POSTing `{area}` to `/api/groups/join`. Has a
+  profile icon next to `LogoutButton` that opens `ProfilePopup` (by explicit
+  user decision, now just nickname + inline rename + delete account — no
   points/stats shown there anymore; those still live on `/leaderboard`).
   `LogoutButton` clears the cached area and calls `/api/logout`
   (`clearUserCookie`), then does a hard `window.location.href` navigation (not
   `router.push`) to dodge a Router Cache bug where a soft nav reactivates the
   stale, already-mounted `/` page instead of remounting it fresh.
-- A platform-wide "N online" count sits next to the nickname/area line on
-  `/games` — every account (not scoped to one area or one game) whose
+- A platform-wide "N online" count sits next to the nickname on `/games` —
+  every account (not scoped to one area or one game) whose
   `UserDoc.lastActiveAt` is within `GARAM_CONFIG.platformPresence.onlineTimeoutMs`
   (30s) counts as online. `touchPresence` (`src/lib/engine/users.ts`) bumps
   `lastActiveAt` on every `/api/me` and `/api/presence` call; `GamesClient.tsx`
@@ -75,8 +108,8 @@ First goal: a 7-day test with ~15 friends.
   `nicknameKey` snapshot at join time, not a live join against `users`) so a
   later rename doesn't retroactively relabel old GARAM history.
 - Connect 4 matchmaking (`src/lib/engine/connect4.ts`): resumes a game you're
-  already in for that area, else atomically joins someone else's single-player
-  `waiting` game (same get-or-create-by-area spirit as GARAM groups), else starts
+  already in, else atomically joins the next other player's single-player
+  `waiting` game (global, not area-scoped — see "Location" above), else starts
   a new waiting one. Moves use a `version` field as an optimistic-concurrency
   guard — the same "filter on expected current state" atomicity pattern as every
   GARAM core transition, just via a version number since board state is complex
@@ -178,9 +211,9 @@ already uses, and the polling fallback the spec itself calls for anyway.
   extra-taps-ignored, final-score-sums-to-24, draws at 12-12, the 24h rule at
   and below its 5-pair threshold, rematch alternation) and `jodiBot.test.ts`
   (memory capacity/forgetting, known-pair play, never using unwitnessed cards).
-- **J2 — matchmaking, API, fairness:** `src/lib/engine/jodi.ts`, same
-  get-or-create-by-area matchmaking spirit as Connect4 (`findOrJoinJodiGame`),
-  atomic `findOneAndUpdate`s filtered on `version` (same optimistic-concurrency
+- **J2 — matchmaking, API, fairness:** `src/lib/engine/jodi.ts`, same global
+  get-or-create matchmaking spirit as Connect4 (`findOrJoinJodiGame` — see
+  "Location" above), atomic `findOneAndUpdate`s filtered on `version` (same optimistic-concurrency
   pattern as `C4GameDoc.version`). `/api/jodi/enter`, `/api/jodi/[gameId]`
   (view), `/api/jodi/[gameId]/flip`, `/api/jodi/[gameId]/end`,
   `/api/jodi/[gameId]/rematch`. Fairness: `getJodiView`'s `board` array is

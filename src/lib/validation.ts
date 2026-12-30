@@ -69,7 +69,6 @@ export const c4MoveSchema = z.object({
 });
 
 export const jodiEnterSchema = z.object({
-  area: areaSchema,
   vsComputer: z.boolean().optional(),
   botDifficulty: z.enum(["easy", "medium", "hard"]).optional(),
 });

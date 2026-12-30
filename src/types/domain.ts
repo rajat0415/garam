@@ -140,8 +140,6 @@ export interface C4PlayerSlot {
 
 export interface C4GameDoc {
   _id: string;
-  areaKey: string;
-  area: string;
   status: C4Status;
   board: C4Cell[][];
   /** Index 0 is slot 1 (goes first), index 1 is slot 2. */
@@ -197,8 +195,6 @@ export interface JodiPlayerSlot {
 
 export interface JodiGameDoc {
   _id: string;
-  areaKey: string;
-  area: string;
   status: JodiStatus;
   vsComputer: boolean;
   botDifficulty: JodiBotDifficulty | null;

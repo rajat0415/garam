@@ -23,6 +23,24 @@ async function ensureIndexes(): Promise<void> {
     .collection("players")
     .dropIndex("recoverySecretHash_1")
     .catch(() => {});
+  // Connect4/Jodi dropped area-based matchmaking in favor of global matchmaking --
+  // these indexes keyed on areaKey no longer match any query.
+  await db
+    .collection("c4Games")
+    .dropIndex("areaKey_1_status_1")
+    .catch(() => {});
+  await db
+    .collection("c4Games")
+    .dropIndex("areaKey_1_players.userId_1_status_1")
+    .catch(() => {});
+  await db
+    .collection("jodiGames")
+    .dropIndex("areaKey_1_status_1")
+    .catch(() => {});
+  await db
+    .collection("jodiGames")
+    .dropIndex("areaKey_1_players.userId_1_status_1")
+    .catch(() => {});
   await Promise.all([
     db.collection<UserDoc>("users").createIndex({ googleSub: 1 }, { unique: true }),
     db.collection<UserDoc>("users").createIndex(
@@ -38,10 +56,10 @@ async function ensureIndexes(): Promise<void> {
     db.collection<HoldDoc>("holds").createIndex({ groupId: 1, startedAt: -1 }),
     db.collection<PassLinkDoc>("passLinks").createIndex({ token: 1 }, { unique: true }),
     db.collection<StreakDayDoc>("streakDays").createIndex({ groupId: 1, dayNumber: -1 }),
-    db.collection<C4GameDoc>("c4Games").createIndex({ areaKey: 1, status: 1 }),
-    db.collection<C4GameDoc>("c4Games").createIndex({ areaKey: 1, "players.userId": 1, status: 1 }),
-    db.collection<JodiGameDoc>("jodiGames").createIndex({ areaKey: 1, status: 1 }),
-    db.collection<JodiGameDoc>("jodiGames").createIndex({ areaKey: 1, "players.userId": 1, status: 1 }),
+    db.collection<C4GameDoc>("c4Games").createIndex({ status: 1 }),
+    db.collection<C4GameDoc>("c4Games").createIndex({ "players.userId": 1, status: 1 }),
+    db.collection<JodiGameDoc>("jodiGames").createIndex({ status: 1 }),
+    db.collection<JodiGameDoc>("jodiGames").createIndex({ "players.userId": 1, status: 1 }),
   ]);
   indexesEnsured = true;
 }

@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { getJson, postJson } from "@/lib/client/api";
-import { loadArea } from "@/lib/client/identity";
+import { loadArea, saveArea } from "@/lib/client/identity";
+import { resolveCurrentArea } from "@/lib/client/geolocation";
 import { GARAM_CONFIG } from "@/lib/config";
 import LogoutButton from "@/components/LogoutButton";
 import ProfilePopup, { type PublicProfile } from "@/components/ProfilePopup";
@@ -27,20 +28,15 @@ function friendlyError(message: string, fallback: string): string {
 
 export default function GamesClient() {
   const router = useRouter();
-  const [area] = useState<string | null>(() => (typeof window !== "undefined" ? loadArea() : null));
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [showProfile, setShowProfile] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [entering, setEntering] = useState<GameKey | null>(null);
+  const [resolvingLocation, setResolvingLocation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [onlineCount, setOnlineCount] = useState<number | null>(null);
 
   useEffect(() => {
-    if (!area) {
-      router.replace("/");
-      return;
-    }
-
     getJson<MeResponse>("/api/me")
       .then((me) => {
         if (!me.signedIn || me.needsNickname || !me.profile) {
@@ -51,7 +47,7 @@ export default function GamesClient() {
         setLoaded(true);
       })
       .catch(() => router.replace("/"));
-  }, [router, area]);
+  }, [router]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -73,24 +69,32 @@ export default function GamesClient() {
   }, [loaded]);
 
   async function enterGaram() {
-    if (!area) return;
     setEntering("garam");
     setError(null);
     try {
+      // GARAM is the one game still matched by area -- location is asked for
+      // right here, the first time someone actually opens GARAM, not before.
+      let area = loadArea();
+      if (!area) {
+        setResolvingLocation(true);
+        area = await resolveCurrentArea();
+        saveArea(area);
+        setResolvingLocation(false);
+      }
       const result = await postJson<{ groupId: string }>("/api/groups/join", { area });
       router.push(`/group/${result.groupId}`);
     } catch (err) {
+      setResolvingLocation(false);
       setError(friendlyError(err instanceof Error ? err.message : "", "Couldn't join GARAM"));
       setEntering(null);
     }
   }
 
   async function enterConnect4() {
-    if (!area) return;
     setEntering("connect4");
     setError(null);
     try {
-      const result = await postJson<{ gameId: string }>("/api/connect4/enter", { area });
+      const result = await postJson<{ gameId: string }>("/api/connect4/enter", {});
       router.push(`/c4/${result.gameId}`);
     } catch (err) {
       setError(friendlyError(err instanceof Error ? err.message : "", "Couldn't join Connect 4"));
@@ -99,12 +103,10 @@ export default function GamesClient() {
   }
 
   async function enterJodi(vsComputer?: JodiBotDifficulty) {
-    if (!area) return;
     setEntering(vsComputer ? "jodi-bot" : "jodi");
     setError(null);
     try {
       const result = await postJson<{ gameId: string }>("/api/jodi/enter", {
-        area,
         vsComputer: Boolean(vsComputer),
         botDifficulty: vsComputer,
       });
@@ -115,7 +117,7 @@ export default function GamesClient() {
     }
   }
 
-  if (!loaded || !area || !profile) return null;
+  if (!loaded || !profile) return null;
 
   return (
     <main className="flex-1 flex flex-col items-center justify-center px-6 py-12 gap-8 relative">
@@ -133,9 +135,7 @@ export default function GamesClient() {
       <div className="text-center">
         <h1 className="text-3xl font-bold">Pick a game</h1>
         <p className="text-white/50 mt-1 text-sm flex items-center justify-center gap-2">
-          <span>
-            {profile.nickname} · {area}
-          </span>
+          <span>{profile.nickname}</span>
           {onlineCount !== null && (
             <span className="inline-flex items-center gap-1.5 text-emerald-400/80">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -155,7 +155,9 @@ export default function GamesClient() {
           <div className="text-white/50 text-sm mt-1">
             Keep the core alive with your whole area. Pass it before it melts.
           </div>
-          {entering === "garam" && <div className="text-orange-500 text-xs mt-2">Joining…</div>}
+          {entering === "garam" && (
+            <div className="text-orange-500 text-xs mt-2">{resolvingLocation ? "Finding your area…" : "Joining…"}</div>
+          )}
         </button>
 
         <button
@@ -164,7 +166,7 @@ export default function GamesClient() {
           className="text-left bg-white/5 hover:bg-white/10 border border-white/10 rounded-2xl px-5 py-5 disabled:opacity-50 transition"
         >
           <div className="text-xl font-bold">Connect 4</div>
-          <div className="text-white/50 text-sm mt-1">1-on-1 against another player near you. Four in a row wins.</div>
+          <div className="text-white/50 text-sm mt-1">1-on-1 against another player. Four in a row wins.</div>
           {entering === "connect4" && <div className="text-orange-500 text-xs mt-2">Matching you up…</div>}
         </button>
 

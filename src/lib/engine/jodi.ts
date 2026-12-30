@@ -1,6 +1,5 @@
 import { jodiGamesCol, usersCol } from "@/lib/db/collections";
 import { newId } from "@/lib/auth/ids";
-import { normalizeAreaKey } from "@/lib/rules/area";
 import {
   JODI_CARDS,
   JODI_PAIRS,
@@ -36,8 +35,6 @@ function coreStateFromDoc(game: JodiGameDoc): JodiCoreState {
 
 function freshGameFields(opts: {
   gameId: string;
-  areaKey: string;
-  area: string;
   players: JodiGameDoc["players"];
   vsComputer: boolean;
   botDifficulty: JodiBotDifficulty | null;
@@ -47,8 +44,6 @@ function freshGameFields(opts: {
   const board = shuffleJodiBoard(JODI_SYMBOLS);
   return {
     _id: opts.gameId,
-    areaKey: opts.areaKey,
-    area: opts.area,
     status: "active",
     vsComputer: opts.vsComputer,
     botDifficulty: opts.botDifficulty,
@@ -92,19 +87,17 @@ function freshPlayerSlot(opts: {
 
 /**
  * Matches a player into a Jodi game: resumes one they're already in, joins
- * someone else's single-player waiting game for the same area, or starts a
- * new one -- same get-or-create spirit as Connect4's findOrJoinC4Game. A
- * `vsComputer` request always starts (or resumes) a solo match against the
- * bot instead, never matched with another area player.
+ * someone else's single-player waiting game globally, or starts a new one --
+ * same get-or-create spirit as Connect4's findOrJoinC4Game. A `vsComputer`
+ * request always starts (or resumes) a solo match against the bot instead,
+ * never matched with another player.
  */
 export async function findOrJoinJodiGame(opts: {
-  area: string;
   userId: string;
   vsComputer?: boolean;
   botDifficulty?: JodiBotDifficulty;
 }): Promise<{ gameId: string }> {
   const games = await jodiGamesCol();
-  const areaKey = normalizeAreaKey(opts.area);
   const now = new Date();
 
   const user = await (await usersCol()).findOne({ _id: opts.userId });
@@ -115,7 +108,7 @@ export async function findOrJoinJodiGame(opts: {
 
   if (opts.vsComputer) {
     const existingBotGame = await games.findOne(
-      { areaKey, status: { $in: ACTIVE_STATUSES }, vsComputer: true, "players.userId": opts.userId },
+      { status: { $in: ACTIVE_STATUSES }, vsComputer: true, "players.userId": opts.userId },
       { sort: { createdAt: -1 } },
     );
     if (existingBotGame) {
@@ -128,8 +121,6 @@ export async function findOrJoinJodiGame(opts: {
     const difficulty = opts.botDifficulty ?? "medium";
     const game = freshGameFields({
       gameId,
-      areaKey,
-      area: opts.area,
       vsComputer: true,
       botDifficulty: difficulty,
       startedBySlot,
@@ -145,7 +136,7 @@ export async function findOrJoinJodiGame(opts: {
   }
 
   const existing = await games.findOne(
-    { areaKey, status: { $in: ACTIVE_STATUSES }, vsComputer: false, "players.userId": opts.userId },
+    { status: { $in: ACTIVE_STATUSES }, vsComputer: false, "players.userId": opts.userId },
     { sort: { createdAt: -1 } },
   );
   if (existing) {
@@ -155,7 +146,6 @@ export async function findOrJoinJodiGame(opts: {
 
   const joined = await games.findOneAndUpdate(
     {
-      areaKey,
       status: "waiting",
       vsComputer: false,
       players: { $size: 1 },
@@ -183,8 +173,6 @@ export async function findOrJoinJodiGame(opts: {
   const gameId = newId();
   const game = freshGameFields({
     gameId,
-    areaKey,
-    area: opts.area,
     vsComputer: false,
     botDifficulty: null,
     startedBySlot: 1, // placeholder -- the real match doesn't start until a second player joins, above
@@ -431,7 +419,6 @@ export interface JodiReplayEntry {
 
 export interface JodiView {
   gameId: string;
-  area: string;
   status: JodiGameDoc["status"];
   vsComputer: boolean;
   /** Fairness-safe: null for any card nobody has flipped yet. */
@@ -471,7 +458,6 @@ export async function getJodiView(gameId: string, userId: string | null): Promis
 
   return {
     gameId: game._id,
-    area: game.area,
     status: game.status,
     vsComputer: game.vsComputer,
     board,
@@ -604,8 +590,6 @@ export async function rematchJodiGame(opts: { gameId: string; userId: string }):
 
   const game = freshGameFields({
     gameId,
-    areaKey: previous.areaKey,
-    area: previous.area,
     vsComputer: previous.vsComputer,
     botDifficulty: previous.botDifficulty,
     startedBySlot,

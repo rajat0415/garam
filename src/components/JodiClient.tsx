@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getJson, postJson } from "@/lib/client/api";
-import { loadArea } from "@/lib/client/identity";
 import { useLiveSignal } from "@/lib/client/useLiveSignal";
 import type { JodiReplayEntry, JodiView } from "@/lib/engine/jodi";
 import { JODI_LABELS, JodiIcon } from "@/components/jodi/JodiIcons";
@@ -209,13 +208,8 @@ export default function JodiClient({ gameId }: { gameId: string }) {
   }
 
   async function handlePlayAgainPvp() {
-    const area = loadArea();
-    if (!area) {
-      router.push("/");
-      return;
-    }
     try {
-      const result = await postJson<{ gameId: string }>("/api/jodi/enter", { area });
+      const result = await postJson<{ gameId: string }>("/api/jodi/enter", {});
       router.push(`/jodi/${result.gameId}`);
     } catch {
       router.push("/games");
@@ -284,7 +278,7 @@ export default function JodiClient({ gameId }: { gameId: string }) {
           />
         ) : (
           <div className="rounded-[20px] px-4 py-5 text-right bg-[#181a26] border border-[#2d3145]">
-            <p className="jodi-label-sm text-[#9ca3b8]">Looking for an opponent nearby…</p>
+            <p className="jodi-label-sm text-[#9ca3b8]">Looking for an opponent…</p>
           </div>
         )}
       </div>
@@ -434,7 +428,7 @@ function StatusStrip({ view, yourTurn, youWon, youLost }: { view: JodiView; your
   let badge: string;
 
   if (view.status === "waiting") {
-    text = "Waiting for another player nearby…";
+    text = "Waiting for another player…";
     badge = "···";
     variant = "muted";
   } else if (view.status === "won") {
